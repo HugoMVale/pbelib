@@ -1,0 +1,24 @@
+[package]
+name = "pbelib-python"
+description = "Python bindings of pbelib."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+# Tested from Python, see tests/python
+test = false
+doctest = false
+
+[dependencies]
+pbelib = { path = "../pbelib" }
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+
+[lints]
+workspace = true

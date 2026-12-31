@@ -1,0 +1,45 @@
+# Repository instructions
+
+## Start here
+
+- `specs/design.md` is the design, and `specs/PLAN.md` tracks progress. Read both before changing code.
+- One milestone of `specs/PLAN.md` is one branch and one pull request. Tick its boxes in the same pull
+  request, and do not start a milestone before those it depends on are reviewed.
+- If the work departs from the design, update `specs/design.md` and the decision log of `specs/PLAN.md`.
+- Never publish on crates.io or PyPI without explicit approval by Hugo.
+
+## Project structure
+
+- `crates/pbelib/`: the Rust library. All numerical code is here.
+- `crates/pbelib-python/`: PyO3 bindings, the module `pbelib._core`. It only converts data.
+- `python/pbelib/`: the public Python API. `_core.pyi` has the types of the native module.
+- `tests/python/`: tests of the Python package. Rust tests are next to the code or in
+  `crates/pbelib/tests/`.
+- `docs/`: documentation for users, in reStructuredText.
+
+## Setup and checks
+
+```sh
+uv sync                      # also compiles the native module; add `--group docs` for the site
+cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run pyrefly check
+uv run --group docs sphinx-build -W --keep-going docs docs/_build
+uv run pre-commit install    # runs the lint and type checks before each push
+```
+
+## Code conventions
+
+- The minimum Rust version is `rust-version` in `Cargo.toml`; CI tests it.
+- No unsafe code in `crates/pbelib`, and no panics on invalid input: return an error.
+- Public items need documentation. Cite the equation and the paper of numerical methods.
+- Verify numerical changes against analytical solutions or conservation laws, not only against stored
+  results. Every error corrected needs a test.
+- Reference data in `tests/` is never edited by hand, nor regenerated just to make a test pass.
+- Public Python functions need full NumPy-style docstrings, with one entry per parameter. Tests need a
+  one-line docstring. All Python code has type hints and passes Pyrefly.
+- Exceptions raised by functions of the user in Python must reach the caller unchanged.

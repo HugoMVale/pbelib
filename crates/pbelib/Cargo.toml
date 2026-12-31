@@ -1,0 +1,15 @@
+[package]
+name = "pbelib"
+description = "Population balance equations: aggregation, breakage, growth, sources and flow."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["population-balance", "aggregation", "breakage", "crystallization", "weno"]
+categories = ["science", "mathematics", "simulation"]
+
+[lints]
+workspace = true

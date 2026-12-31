@@ -1,0 +1,28 @@
+# Rust
+/target/
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+*.dylib
+.venv/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Reports
+.coverage
+coverage.xml
+junit.xml
+lcov.info
+
+# Documentation
+docs/_build/
+_site/
+
+# Editors and local settings
+.idea/
+.envrc
+.claude/settings.local.json
