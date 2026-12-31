@@ -32,10 +32,11 @@ functions of the user can depend on the time $t$ and on a vector $y$ of environm
 ```
 Cargo.toml                workspace
 crates/pbelib/            Rust library, no unsafe code
-  src/: grid, quadrature, moments, weno, kernels, error, pbe, solve,
+  src/: grid (with moments), quadrature, function, error, weno, kernels, pbe, solve,
         terms/{aggregation, breakage, growth, source, flow}
 crates/pbelib-python/     PyO3 bindings (module pbelib._core), not on crates.io
 python/pbelib/            Python API: docstrings, type hints, py.typed
+scripts/reference/        Fortran program that generates the reference data of the tests
 tests/python/  examples/  docs/  specs/{design.md, PLAN.md}
 ```
 
@@ -70,6 +71,9 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
 - **Flow**: inlet distribution, flow rates and volume as functions of `(t, y)`; `dV/dt = q_in - q_out` by default.
 - **Jacobian**: `pbe.jacobian(t, u, y)`, also useful for external solvers. Exact for aggregation, breakage and flow; finite differences for growth.
 - **Solver**: [`diffsol`](https://github.com/martinjrobins/diffsol) (MIT, no C or Fortran by default): BDF for stiff problems and explicit Tsit45. It is behind an optional feature and does not appear in our API, so it can be replaced. Its functions cannot return errors, so we save the error and check it after each step.
+  - Tested with a prototype (aggregation with 100 and 300 cells, frequency given by a Python function, BDF, ESDIRK and explicit methods). Exceptions of the Python function reach the caller unchanged, also in the first evaluation; NaN ends with an error; the stop condition works; the mass is conserved to rounding.
+  - The explicit method was 6 to 19 times faster than BDF for pure aggregation, which is not stiff. The choice of the method matters, and must be documented.
+  - It brings about 100 other crates and needs Rust 1.90.
 - **Stop condition**: `solve` can stop at a time or when a user function of `(t, u, y)` changes sign.
 - **Errors**: `Result` everywhere in Rust, no panics; exceptions in Python, including those raised in the user's own functions.
 

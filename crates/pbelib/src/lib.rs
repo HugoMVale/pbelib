@@ -1,15 +1,13 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
+mod error;
+pub mod function;
+mod grid;
+mod quadrature;
+
+pub use error::{Error, Result};
+pub use grid::Grid1;
+
 /// Version of the library.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[cfg(test)]
-mod tests {
-    use super::VERSION;
-
-    #[test]
-    fn version_has_three_parts() {
-        assert_eq!(VERSION.split('.').count(), 3);
-    }
-}

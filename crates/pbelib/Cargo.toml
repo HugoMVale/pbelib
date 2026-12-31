@@ -10,6 +10,10 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["population-balance", "aggregation", "breakage", "crystallization", "weno"]
 categories = ["science", "mathematics", "simulation"]
+exclude = ["tests/"]
+
+[dev-dependencies]
+serde_json = "1"
 
 [lints]
 workspace = true
