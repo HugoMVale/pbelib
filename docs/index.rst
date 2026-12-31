@@ -7,3 +7,8 @@ and flow.
 .. note::
 
    The library is in development and not ready for use.
+
+.. toctree::
+   :maxdepth: 2
+
+   api

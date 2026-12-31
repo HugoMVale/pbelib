@@ -17,8 +17,7 @@ pub use source::{Source, SourceTerm};
 
 use crate::error::{Error, Result, check_finite};
 use crate::function::RateFunction;
-use crate::grid::Grid1;
-use crate::quadrature::GaussLegendre;
+use crate::grid::{Grid1, average};
 
 /// What happens to particles that are formed outside the domain of the grid, or grow out of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,17 +194,8 @@ struct Averages {
 }
 
 impl Averages {
-    /// Points of the quadrature in each cell, as in [`Grid1::cell_averages`].
-    const POINTS: usize = 5;
-
     fn new(function: Box<dyn RateFunction>, grid: &Grid1) -> Self {
-        let rule = GaussLegendre::new(Self::POINTS);
-        let (x, weights): (Vec<_>, Vec<_>) = grid
-            .edges()
-            .windows(2)
-            .zip(grid.widths())
-            .flat_map(|(e, width)| rule.points(e[0], e[1]).map(move |(x, w)| (x, w / width)))
-            .unzip();
+        let (x, weights) = grid.average_points();
         Self {
             points: Stored::new(function, &x),
             weights,
@@ -217,12 +207,7 @@ impl Averages {
         let (weights, averages) = (&self.weights, &mut self.values);
         self.points.update(t, y, |values| {
             check_finite(name, values)?;
-            let cells = values
-                .chunks(Self::POINTS)
-                .zip(weights.chunks(Self::POINTS));
-            for (average, (values, weights)) in averages.iter_mut().zip(cells) {
-                *average = values.iter().zip(weights).map(|(v, w)| v * w).sum();
-            }
+            *averages = average(weights, values)?;
             Ok(())
         })?;
         Ok(&self.values)

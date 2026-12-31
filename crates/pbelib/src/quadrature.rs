@@ -35,11 +35,6 @@ impl GaussLegendre {
             .iter()
             .map(move |(x, w)| (a + half * (1.0 + x), half * w))
     }
-
-    /// Integral of a function between `a` and `b`.
-    pub(crate) fn integrate(&self, a: f64, b: f64, mut f: impl FnMut(f64) -> f64) -> f64 {
-        self.points(a, b).map(|(x, w)| w * f(x)).sum()
-    }
 }
 
 /// Legendre polynomial of degree `n >= 1` and its derivative, for `|x| < 1`.
@@ -63,7 +58,7 @@ mod tests {
             for degree in 0..i32::try_from(2 * n).unwrap() {
                 let (a, b) = (0.5_f64, 2.0_f64);
                 let exact = (b.powi(degree + 1) - a.powi(degree + 1)) / f64::from(degree + 1);
-                let result = rule.integrate(a, b, |x| x.powi(degree));
+                let result: f64 = rule.points(a, b).map(|(x, w)| w * x.powi(degree)).sum();
                 assert!(
                     (result / exact - 1.0).abs() < 1e-13,
                     "{n} points, degree {degree}"
