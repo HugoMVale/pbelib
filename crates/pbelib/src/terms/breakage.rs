@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{OutOfDomain, Pivots, Rates, Target, Validity};
+use super::{Jacobian, OutOfDomain, Pivots, Rates, Target, Validity};
 use crate::error::{Error, Result, check_finite, check_len};
 use crate::function::{PairFunction, Pointwise, RateFunction};
 use crate::grid::Grid1;
@@ -85,6 +85,10 @@ impl Breakage {
     pub fn moment(mut self, moment: f64) -> Self {
         self.moment = moment;
         self
+    }
+
+    pub(crate) fn conserved_moment(&self) -> f64 {
+        self.moment
     }
 
     /// Set what happens to fragments smaller than the grid (default: they are discarded).
@@ -301,15 +305,7 @@ impl BreakageTerm {
     /// frequency 0 are not checked.
     pub fn rates(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<Rates<'_>> {
         check_len("u", u, self.widths.len())?;
-        self.validity.update(t, y, || {
-            self.frequency
-                .evaluate(&self.centers, t, y, &mut self.values)?;
-            check_finite("breakage frequency", &self.values)
-        })?;
-        if let Some(distribution) = &mut self.distribution {
-            distribution.update(t, y, &mut self.fragments)?;
-        }
-
+        self.update(t, y)?;
         self.birth.fill(0.0);
         let mut loss = 0.0;
         for (k, frequency) in self.values.iter().enumerate() {
@@ -318,7 +314,6 @@ impl BreakageTerm {
             if *frequency == 0.0 {
                 continue;
             }
-            self.fragments.check(k, self.centers[k])?;
             let events = self.death[k] * self.widths[k];
             for (birth, number) in self.birth.iter_mut().zip(self.fragments.row(k)) {
                 *birth += number * events;
@@ -333,6 +328,36 @@ impl BreakageTerm {
             death: &self.death,
             loss,
         })
+    }
+
+    /// Add the derivatives of the net rate with respect to `u`.
+    pub(crate) fn add_jacobian(&mut self, t: f64, y: &[f64], out: &mut Jacobian) -> Result<()> {
+        self.update(t, y)?;
+        for (k, &frequency) in self.values.iter().enumerate() {
+            if frequency == 0.0 {
+                continue;
+            }
+            out.add(k, k, -frequency);
+            for (i, number) in self.fragments.row(k).iter().enumerate() {
+                out.add(i, k, number * frequency * self.widths[k] / self.widths[i]);
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluate the functions of the user, and check the fragments of the particles that break.
+    fn update(&mut self, t: f64, y: &[f64]) -> Result<()> {
+        self.validity.update(t, y, || {
+            self.frequency
+                .evaluate(&self.centers, t, y, &mut self.values)?;
+            check_finite("breakage frequency", &self.values)
+        })?;
+        if let Some(distribution) = &mut self.distribution {
+            distribution.update(t, y, &mut self.fragments)?;
+        }
+        (0..self.values.len())
+            .filter(|&k| self.values[k] != 0.0)
+            .try_for_each(|k| self.fragments.check(k, self.centers[k]))
     }
 }
 

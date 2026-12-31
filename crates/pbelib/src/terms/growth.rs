@@ -2,11 +2,12 @@
 
 use std::fmt;
 
-use super::{OutOfDomain, Validity};
+use super::{Jacobian, OutOfDomain, Stored};
 use crate::error::{Error, Result, check_finite, check_len};
 use crate::function::{Pointwise, RateFunction};
 use crate::grid::Grid1;
-use crate::weno::Weno;
+use crate::scalar::{Dual, Scalar};
+use crate::weno::{WINDOW, Weno, window_index};
 
 /// Growth of particles, and nucleation at the lower limit of the grid.
 ///
@@ -139,38 +140,6 @@ pub struct GrowthRates<'a> {
     pub fluxes: &'a [f64],
 }
 
-/// Rate that is evaluated at given values of `x`.
-struct Stored {
-    function: Box<dyn RateFunction>,
-    validity: Validity,
-    x: Vec<f64>,
-    values: Vec<f64>,
-}
-
-impl Stored {
-    fn new(function: Box<dyn RateFunction>, x: &[f64]) -> Self {
-        Self {
-            validity: Validity::new(function.is_invariant()),
-            function,
-            x: x.to_vec(),
-            values: vec![0.0; x.len()],
-        }
-    }
-
-    fn update(
-        &mut self,
-        t: f64,
-        y: &[f64],
-        check: impl FnOnce(&mut [f64]) -> Result<()>,
-    ) -> Result<&[f64]> {
-        self.validity.update(t, y, || {
-            self.function.evaluate(&self.x, t, y, &mut self.values)?;
-            check(&mut self.values)
-        })?;
-        Ok(&self.values)
-    }
-}
-
 /// Growth on a given grid. Created by [`Growth::on`].
 pub struct GrowthTerm {
     rate: Stored,
@@ -180,8 +149,6 @@ pub struct GrowthTerm {
     weno: Weno,
     /// Number of cells next to each limit where the reconstruction has to be limited.
     limited: usize,
-    left: Vec<f64>,
-    right: Vec<f64>,
     fluxes: Vec<f64>,
     net: Vec<f64>,
 }
@@ -201,8 +168,6 @@ impl GrowthTerm {
             widths: grid.widths().to_vec(),
             weno: Weno::new(grid.edges(), order.div_ceil(2)),
             limited: order / 2,
-            left: vec![0.0; n],
-            right: vec![0.0; n],
             fluxes: vec![0.0; n + 1],
             net: vec![0.0; n],
         })
@@ -226,64 +191,15 @@ impl GrowthTerm {
     pub fn rates(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<GrowthRates<'_>> {
         let n = self.widths.len();
         check_len("u", u, n)?;
-        let g = self.rate.update(t, y, |g| {
-            // At the lower limit, only a negative rate is multiplied by a density
-            let valid = |(i, g): (usize, &f64)| g.is_finite() || (i == 0 && *g == f64::INFINITY);
-            match g.iter().enumerate().position(|g| !valid(g)) {
-                Some(index) => Err(Error::NotFinite {
-                    name: "growth rate",
-                    index,
-                }),
-                None => Ok(()),
-            }
-        })?;
-        let nuclei = match &mut self.nucleation {
-            None => 0.0,
-            Some(rate) => rate.update(t, y, |b| {
-                check_finite("nucleation rate", b)?;
-                if b[0] < 0.0 {
-                    return Err(Error::invalid("nucleation rate", "it must not be negative"));
-                }
-                Ok(())
-            })?[0],
-        };
+        self.update(t, y)?;
 
-        self.weno.reconstruct(u, &mut self.left, &mut self.right);
-        // Next to the limits, the reconstruction does not have all stencils. The density outside is that
-        // of the nuclei at the lower limit, and 0 at the upper limit. It is only known if particles
-        // enter there.
-        let cells = (0..n).filter(|i| i.min(&(n - 1 - i)) < &self.limited);
-        for i in cells {
-            if i + 1 < n && g[i + 1] > 0.0 && (i > 0 || g[0] > 0.0) {
-                let upwind = if i > 0 { u[i - 1] } else { nuclei / g[0] };
-                self.right[i] = limit(self.right[i], u[i], upwind, u[i + 1]);
-            }
-            if i > 0 && g[i] < 0.0 && (i + 1 < n || g[n] < 0.0) {
-                let upwind = if i + 1 < n { u[i + 1] } else { 0.0 };
-                self.left[i] = limit(self.left[i], u[i], upwind, u[i - 1]);
-            }
+        self.fluxes.fill(0.0);
+        self.fluxes[0] = self.nuclei();
+        for i in 0..n {
+            let (left, right) = self.outflow(i, &std::array::from_fn(|j| u[window_index(i, j, n)]));
+            self.fluxes[i] += left;
+            self.fluxes[i + 1] += right;
         }
-        for i in 1..n {
-            let upwind = if g[i] > 0.0 {
-                self.right[i - 1]
-            } else {
-                self.left[i]
-            };
-            self.fluxes[i] = g[i] * upwind;
-        }
-        // Nothing enters from outside, except the nuclei
-        let leave = self.out_of_domain == OutOfDomain::Discard;
-        let (second, before_last) = (1.min(n - 1), n.saturating_sub(2));
-        self.fluxes[0] = nuclei;
-        if leave && g[0] < 0.0 {
-            self.fluxes[0] += g[0] * limit_outflow(self.left[0], u[0], u[second]);
-        }
-        self.fluxes[n] = if leave && g[n] > 0.0 {
-            g[n] * limit_outflow(self.right[n - 1], u[n - 1], u[before_last])
-        } else {
-            0.0
-        };
-
         for ((net, flux), width) in self
             .net
             .iter_mut()
@@ -296,6 +212,107 @@ impl GrowthTerm {
             net: &self.net,
             fluxes: &self.fluxes,
         })
+    }
+
+    /// Add the derivatives of the net rate with respect to `u`.
+    pub(crate) fn add_jacobian(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        out: &mut Jacobian,
+    ) -> Result<()> {
+        let n = self.widths.len();
+        self.update(t, y)?;
+        for i in 0..n {
+            let window: [Dual<WINDOW>; WINDOW] =
+                std::array::from_fn(|j| Dual::variable(u[window_index(i, j, n)], j));
+            let (left, right) = self.outflow(i, &window);
+            for j in 0..WINDOW {
+                let column = window_index(i, j, n);
+                let (left, right) = (left.derivatives[j], right.derivatives[j]);
+                out.add(i, column, (left - right) / self.widths[i]);
+                if i > 0 {
+                    out.add(i - 1, column, -left / self.widths[i - 1]);
+                }
+                if i + 1 < n {
+                    out.add(i + 1, column, right / self.widths[i + 1]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluate the functions of the user.
+    fn update(&mut self, t: f64, y: &[f64]) -> Result<()> {
+        self.rate.update(t, y, |g| {
+            // At the lower limit, only a negative rate is multiplied by a density
+            let valid = |(i, g): (usize, &f64)| g.is_finite() || (i == 0 && *g == f64::INFINITY);
+            match g.iter().enumerate().position(|g| !valid(g)) {
+                Some(index) => Err(Error::NotFinite {
+                    name: "growth rate",
+                    index,
+                }),
+                None => Ok(()),
+            }
+        })?;
+        if let Some(nucleation) = &mut self.nucleation {
+            nucleation.update(t, y, |b| {
+                check_finite("nucleation rate", b)?;
+                if b[0] < 0.0 {
+                    return Err(Error::invalid("nucleation rate", "it must not be negative"));
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    fn nuclei(&self) -> f64 {
+        self.nucleation.as_ref().map_or(0.0, |rate| rate.values[0])
+    }
+
+    /// Fluxes of the particles that leave cell `i` through its left and right edges; 0 if they do not
+    /// leave there. `u` has the densities of the cells around it, see [`Weno::edges`].
+    fn outflow<T: Scalar>(&self, i: usize, u: &[T; WINDOW]) -> (T, T) {
+        let n = self.widths.len();
+        let g = &self.rate.values;
+        let (first, last) = (i == 0, i + 1 == n);
+        let open = self.out_of_domain == OutOfDomain::Discard;
+        let to_left = g[i] < 0.0 && (open || !first);
+        let to_right = g[i + 1] > 0.0 && (open || !last);
+        let zero = T::constant(0.0);
+        if !(to_left || to_right) {
+            return (zero, zero);
+        }
+
+        let (mut left, mut right) = self.weno.edges(i, u);
+        let [_, previous, cell, next, _] = *u;
+        // Next to the limits, the reconstruction does not have all stencils. The density outside is that
+        // of the nuclei at the lower limit, and 0 at the upper limit. It is only known if particles
+        // enter there.
+        let limited = i.min(n - 1 - i) < self.limited;
+        if to_right {
+            if last {
+                right = limit_outflow(right, cell, previous);
+            } else if limited && (!first || g[0] > 0.0) {
+                let nuclei = || T::constant(self.nuclei() / g[0]);
+                let upwind = if first { nuclei() } else { previous };
+                right = limit(right, cell, upwind, next);
+            }
+        }
+        if to_left {
+            if first {
+                left = limit_outflow(left, cell, next);
+            } else if limited && (!last || g[n] < 0.0) {
+                let upwind = if last { zero } else { next };
+                left = limit(left, cell, upwind, previous);
+            }
+        }
+        (
+            if to_left { left * g[i] } else { zero },
+            if to_right { right * g[i + 1] } else { zero },
+        )
     }
 }
 
@@ -311,11 +328,20 @@ impl fmt::Debug for GrowthTerm {
 /// create new extremes (Sweby, 1984). The density is between those of the cell and of the next one
 /// (`downwind`), and differs from that of the cell by at most twice the difference to the previous one
 /// (`upwind`).
-fn limit(edge: f64, cell: f64, upwind: f64, downwind: f64) -> f64 {
+fn limit<T: Scalar>(edge: T, cell: T, upwind: T, downwind: T) -> T {
     let (before, after) = (cell - upwind, downwind - cell);
-    if before * after > 0.0 {
-        let largest = after.abs().min(2.0 * before.abs());
-        cell + after.signum() * ((edge - cell) * after.signum()).clamp(0.0, largest)
+    if before.value() * after.value() > 0.0 {
+        let sign = after.value().signum();
+        let change = (edge.value() - cell.value()) * sign;
+        if change <= 0.0 {
+            cell
+        } else if change <= (after.value() * sign).min(2.0 * before.value() * sign) {
+            edge
+        } else if after.value() * sign < 2.0 * before.value() * sign {
+            downwind
+        } else {
+            cell + before * 2.0
+        }
     } else {
         cell
     }
@@ -323,9 +349,10 @@ fn limit(edge: f64, cell: f64, upwind: f64, downwind: f64) -> f64 {
 
 /// The same as [`limit`] at a limit of the grid where particles leave. The reconstruction extrapolates
 /// there. If the density decreases towards the limit, it cannot become negative.
-fn limit_outflow(edge: f64, cell: f64, upwind: f64) -> f64 {
-    let downwind = if cell < upwind { 0.0 } else { f64::INFINITY };
-    limit(edge, cell, upwind, downwind)
+fn limit_outflow<T: Scalar>(edge: T, cell: T, upwind: T) -> T {
+    let decreases = cell.value() < upwind.value();
+    let downwind = if decreases { 0.0 } else { f64::INFINITY };
+    limit(edge, cell, upwind, T::constant(downwind))
 }
 
 #[cfg(test)]

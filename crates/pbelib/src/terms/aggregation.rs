@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{OutOfDomain, Pivots, Rates, Target, Validity};
+use super::{Jacobian, OutOfDomain, Pivots, Rates, Target, Validity};
 use crate::error::{Result, check_finite, check_len};
 use crate::function::{PairFunction, Pointwise};
 use crate::grid::Grid1;
@@ -75,6 +75,10 @@ impl Aggregation {
     pub fn moment(mut self, moment: f64) -> Self {
         self.moment = moment;
         self
+    }
+
+    pub(crate) fn conserved_moment(&self) -> f64 {
+        self.moment
     }
 
     /// Set what happens to particles larger than the grid (default: they are discarded).
@@ -196,6 +200,34 @@ impl AggregationTerm {
             death: &self.death,
             loss: self.birth[n],
         })
+    }
+
+    /// Add the derivatives of the net rate with respect to `u`.
+    pub(crate) fn add_jacobian(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        out: &mut Jacobian,
+    ) -> Result<()> {
+        let n = self.widths.len();
+        self.update_values(t, y)?;
+        let mut pairs = self.values.iter().zip(&self.targets);
+        for j in 0..n {
+            for (k, (value, target)) in (j..n).zip(&mut pairs) {
+                // Derivatives of the number of events, which is proportional to u[j] u[k]
+                let factor = value * self.widths[j] * self.widths[k];
+                for (column, events) in [(j, factor * u[k]), (k, factor * u[j])] {
+                    for (i, weight) in (target.lower..n).zip(target.weights) {
+                        out.add(i, column, weight * events / self.widths[i]);
+                    }
+                    for i in [j, k] {
+                        out.add(i, column, -events / self.widths[i]);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn update_values(&mut self, t: f64, y: &[f64]) -> Result<()> {

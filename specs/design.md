@@ -32,7 +32,7 @@ functions of the user can depend on the time $t$ and on a vector $y$ of environm
 ```
 Cargo.toml                workspace
 crates/pbelib/            Rust library, no unsafe code
-  src/: grid (with moments), quadrature, function, error, weno, kernels, pbe, solve,
+  src/: grid (with moments), quadrature, scalar, function, error, weno, kernels, pbe, solve,
         terms/{aggregation, breakage, growth, source, flow}
 crates/pbelib-python/     PyO3 bindings (module pbelib._core), not on crates.io
 python/pbelib/            Python API: docstrings, type hints, py.typed
@@ -75,8 +75,13 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
   - Next to the limits, HR-WENO takes the function to be constant beyond the grid, which reduces the order to 1. For a crystallizer with 200 uniform cells, this gave an error of 5e-3. With only the stencils inside the grid it is 1e-5. Because these stencils alone cannot avoid discontinuities, a TVD limiter is applied in those cells. It uses the density of the nuclei, `B/g`, at the lower limit.
   - Order 5 still has overshoots of 1% to 4% for peaks of only a few cells.
 - **Source**: a rate `s(x, t, y)`. Nucleation at the lower limit of the grid is part of growth, as a rate `B(t, y)`.
-- **Flow**: inlet distribution, flow rates and volume as functions of `(t, y)`; `dV/dt = q_in - q_out` by default.
-- **Jacobian**: `pbe.jacobian(t, u, y)`, also useful for external solvers. Exact for aggregation, breakage and flow; finite differences for growth.
+- **Flow**: one function of `(t, y)` gives the volume and the flow rates, and another one the inlet distribution; `dV/dt = q_in - q_out` by default.
+- **Several terms** of the same type are allowed, except flow, and their rates are added. All aggregation and breakage terms must conserve the same moment.
+- **Jacobian**: `pbe.jacobian(t, u, y)`, also useful for external solvers. It is exact for all terms.
+  - Aggregation, breakage and flow are quadratic or linear in `u`, so their derivatives are simple.
+  - Growth uses forward automatic differentiation, with a small number type of our own. The same generic code gives the values and the derivatives. Finite differences would need a step for each cell, which is difficult if `u` is 1e15 in one cell and 0 in the next.
+  - The derivatives with respect to `y` depend on functions of the user, so M6 will need finite differences for them.
+  - It costs about 4 to 6 times as much as `rhs`.
 - **Solver**: [`diffsol`](https://github.com/martinjrobins/diffsol) (MIT, no C or Fortran by default): BDF for stiff problems and explicit Tsit45. It is behind an optional feature and does not appear in our API, so it can be replaced. Its functions cannot return errors, so we save the error and check it after each step.
   - Tested with a prototype (aggregation with 100 and 300 cells, frequency given by a Python function, BDF, ESDIRK and explicit methods). Exceptions of the Python function reach the caller unchanged, also in the first evaluation; NaN ends with an error; the stop condition works; the mass is conserved to rounding.
   - The explicit method was 6 to 19 times faster than BDF for pure aggregation, which is not stiff. The choice of the method matters, and must be documented.
