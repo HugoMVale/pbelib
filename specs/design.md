@@ -63,9 +63,9 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
 
 - **State**: `u` is the vector of cell averages, as in pbepack; `y` is the vector of environment variables (concentrations, temperature, volume).
 - **Functions** receive `t` and `y`. In Python they are vectorized: one call with NumPy arrays instead of one call per pair of cells. Common kernels are built in, and need no Python calls.
-- **Caching**: the aggregation and breakage matrices depend on `(t, y)` but not on `u`. They are recomputed only if `t` or `y` changes, and never if the user marks the function as constant.
+- **Caching**: the aggregation and breakage matrices depend on `(t, y)` but not on `u`. They are recomputed only if `t` or `y` changes, and never if the function is `Invariant`, i.e. depends only on the internal coordinate.
 - **Aggregation**: pairs are assigned to cells by binary search, O(n² log n) instead of O(n³).
-- **Out-of-domain rule**, the same for aggregation and breakage: inside the domain, the chosen moment is always conserved. Outside, particles are discarded (default) or moved to the nearest cell. The rate of loss can be queried, and `solve` reports the total.
+- **Out-of-domain rule**, the same for aggregation and breakage: inside the domain, the chosen moment is always conserved. Between the last pivot and the end of the grid, this means that the number is not conserved. Outside, particles are discarded (default) or moved to the nearest cell. The rate of loss can be queried, and `solve` reports the total.
 - **Breakage**: continuous fragment distributions, and discrete ones such as splitting into two equal halves.
 - **Source**: a rate `s(x, t, y)`, and nucleation at the lower boundary combined with growth.
 - **Flow**: inlet distribution, flow rates and volume as functions of `(t, y)`; `dV/dt = q_in - q_out` by default.

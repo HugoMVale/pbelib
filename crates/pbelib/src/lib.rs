@@ -4,7 +4,9 @@
 mod error;
 pub mod function;
 mod grid;
+pub mod kernels;
 mod quadrature;
+pub mod terms;
 
 pub use error::{Error, Result};
 pub use grid::Grid1;

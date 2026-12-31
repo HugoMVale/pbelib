@@ -2,7 +2,8 @@
 //!
 //! The library evaluates these functions for many values of the internal coordinate at once. This
 //! allows functions from other languages, such as Python, to be called only once per evaluation.
-//! A Rust closure for a single value is converted with [`Pointwise`].
+//! A Rust closure for a single value is converted with [`Pointwise`], or with [`Invariant`] if it does
+//! not depend on time or environment.
 //!
 //! All functions receive the time `t` and the vector `y` of environment variables (concentrations,
 //! temperature, volume, ...).
@@ -31,6 +32,12 @@ pub trait RateFunction: Send + Sync {
     ///
     /// If the function fails. The error should be [`Error::Function`](crate::Error::Function).
     fn evaluate(&self, x: &[f64], t: f64, y: &[f64], out: &mut [f64]) -> Result<()>;
+
+    /// Whether the function depends only on the internal coordinates, and not on `t` or `y`. Then it
+    /// is evaluated only once, and its results are kept.
+    fn is_invariant(&self) -> bool {
+        false
+    }
 }
 
 /// Function `f(x1, x2, t, y)` of two internal coordinates, for example the aggregation frequency of
@@ -43,9 +50,16 @@ pub trait PairFunction: Send + Sync {
     ///
     /// If the function fails. The error should be [`Error::Function`](crate::Error::Function).
     fn evaluate(&self, x1: &[f64], x2: &[f64], t: f64, y: &[f64], out: &mut [f64]) -> Result<()>;
+
+    /// Whether the function depends only on the internal coordinates, and not on `t` or `y`. Then it
+    /// is evaluated only once, and its results are kept.
+    fn is_invariant(&self) -> bool {
+        false
+    }
 }
 
-/// Closure for a single value, or a single pair of values, of the internal coordinate.
+/// Closure for a single value, or a single pair of values, of the internal coordinate: `f(x, t, y)` or
+/// `f(x1, x2, t, y)`.
 #[derive(Clone, Copy, Debug)]
 pub struct Pointwise<F>(pub F);
 
@@ -73,6 +87,42 @@ where
     }
 }
 
+/// Closure that depends only on the internal coordinate, and not on `t` or `y`: `f(x)` or `f(x1, x2)`.
+#[derive(Clone, Copy, Debug)]
+pub struct Invariant<F>(pub F);
+
+impl<F> RateFunction for Invariant<F>
+where
+    F: Fn(f64) -> f64 + Send + Sync,
+{
+    fn evaluate(&self, x: &[f64], _: f64, _: &[f64], out: &mut [f64]) -> Result<()> {
+        for (out, &x) in out.iter_mut().zip(x) {
+            *out = (self.0)(x);
+        }
+        Ok(())
+    }
+
+    fn is_invariant(&self) -> bool {
+        true
+    }
+}
+
+impl<F> PairFunction for Invariant<F>
+where
+    F: Fn(f64, f64) -> f64 + Send + Sync,
+{
+    fn evaluate(&self, x1: &[f64], x2: &[f64], _: f64, _: &[f64], out: &mut [f64]) -> Result<()> {
+        for ((out, &x1), &x2) in out.iter_mut().zip(x1).zip(x2) {
+            *out = (self.0)(x1, x2);
+        }
+        Ok(())
+    }
+
+    fn is_invariant(&self) -> bool {
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +146,16 @@ mod tests {
         f.evaluate(&[1.0, 2.0], &[3.0, 4.0], 5.0, &[0.5], &mut out)
             .unwrap();
         assert_eq!(out, [531.5, 542.5]);
+    }
+
+    #[test]
+    fn invariant() {
+        let f: Box<dyn RateFunction> = Box::new(Invariant(|x: f64| 2.0 * x));
+        let mut out = [0.0; 2];
+        f.evaluate(&[1.0, 2.0], f64::NAN, &[], &mut out).unwrap();
+        assert_eq!(out, [2.0, 4.0]);
+        assert!(f.is_invariant());
+        assert!(!RateFunction::is_invariant(&Failing));
     }
 
     #[test]
