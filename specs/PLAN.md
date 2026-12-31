@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M0 is being finished. Next: M1.
+**Current state:** M1 is in review. Next: M2, M3 and M4, which can be done at the same time.
 
 ## How it works
 
@@ -16,8 +16,8 @@ This file is the single place where progress is tracked. The design is in [desig
 
 | Milestone | Depends on | Status |
 |:--|:--|:--|
-| M0 Setup | | in progress |
-| M1 Foundations | M0 | |
+| M0 Setup | | done |
+| M1 Foundations | M0 | in review |
 | M2 Aggregation | M1 | |
 | M3 Breakage | M1 | |
 | M4 Growth | M1 | |
@@ -35,18 +35,19 @@ The numbers of errors refer to the [table in the design](design.md#errors-found-
 - [x] Workspace with the Rust library and the Python bindings
 - [x] Rustfmt, Clippy, cargo-deny, Ruff, Pyrefly, pre-push hooks
 - [x] CI: lint, tests, coverage, wheels, documentation; Dependabot
-- [ ] Hugo: secret `CODECOV_TOKEN`, and GitHub Pages turned on (source: GitHub Actions)
+- [x] Hugo: GitHub Pages turned on
+- [ ] Hugo: secret `CODECOV_TOKEN`
 
 **Done when** an empty crate and an empty wheel pass CI.
 
 ## M1 Foundations
 
-- [ ] Pull request in pbepack: use HR-WENO 0.2.0 (`grid%spacing`, tag `v0.2.0`, check `status`)
-- [ ] Reference data from pbepack, and the script that generates it
-- [ ] Prototype: diffsol with a Python function that raises an exception; confirm or change the solver
-- [ ] `Grid1`: linear, bilinear, logarithmic, geometric, and from edges
-- [ ] Quadrature over cells, moments, error type
-- [ ] Traits for the functions of the user: one value or a whole array at a time, and errors
+- [x] Pull request in pbepack: use HR-WENO 0.2.0 (`grid%spacing`, tag `v0.2.0`, check `status`)
+- [x] Reference data from pbepack, and the script that generates it
+- [x] Prototype: diffsol with a Python function that raises an exception; confirm or change the solver
+- [x] `Grid1`: linear, bilinear, logarithmic, geometric, and from edges
+- [x] Quadrature over cells, moments, error type
+- [x] Traits for the functions of the user: one value or a whole array at a time, and errors
 
 **Done when** pbepack passes its tests with HR-WENO 0.2.0, the grids match HR-WENO, and the choice of
 the solver is confirmed or changed.
@@ -128,4 +129,7 @@ test.
 | 2026-12-31 | One internal coordinate now; names leave room for two |
 | 2026-12-31 | Publish on crates.io and PyPI, only after explicit approval |
 | 2026-12-31 | HR-WENO 0.2.0 is the reference for growth; 0.1.0 has errors on non-uniform grids. pbepack is adapted to it |
+| 2026-12-31 | Solver: `diffsol` is confirmed by a prototype (see the design) |
+| 2026-12-31 | The minimum Rust version is 1.90, because of the dependencies of `diffsol` |
+| 2026-12-31 | Functions of the user are evaluated for whole arrays; `Pointwise` converts a closure for one value |
 | 2026-12-31 | The site is deployed by hand until M8, and the release workflow is written in M9 |

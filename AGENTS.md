@@ -15,6 +15,8 @@
 - `python/pbelib/`: the public Python API. `_core.pyi` has the types of the native module.
 - `tests/python/`: tests of the Python package. Rust tests are next to the code or in
   `crates/pbelib/tests/`.
+- `scripts/reference/`: Fortran program that generates `crates/pbelib/tests/data/pbepack.json` with
+  pbepack and HR-WENO. It needs the mamba environment `fortran`; the command is in `app/main.f90`.
 - `docs/`: documentation for users, in reStructuredText.
 
 ## Setup and checks
