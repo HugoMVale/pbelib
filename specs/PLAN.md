@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M3 is in review. Next: M4.
+**Current state:** M4 is in review. Next: M5.
 
 ## How it works
 
@@ -19,8 +19,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M0 Setup | | done |
 | M1 Foundations | M0 | done |
 | M2 Aggregation | M1 | done |
-| M3 Breakage | M1 | in review |
-| M4 Growth | M1 | |
+| M3 Breakage | M1 | done |
+| M4 Growth | M1 | in review |
 | M5 Embedded mode | M2, M3, M4 | |
 | M6 Standalone mode | M5 | |
 | M7 Python | M6 | |
@@ -71,9 +71,9 @@ the solver is confirmed or changed.
 
 ## M4 Growth
 
-- [ ] WENO reconstruction, ported from HR-WENO 0.2.0, with scaled `eps`
-- [ ] Upwind fluxes, boundary conditions, nucleation at the lower boundary
-- [ ] Comparison with HR-WENO on uniform and non-uniform grids
+- [x] WENO reconstruction, ported from HR-WENO 0.2.0, with scaled `eps`
+- [x] Upwind fluxes, boundary conditions, nucleation at the lower boundary
+- [x] Comparison with HR-WENO on uniform and non-uniform grids
 
 **Done when** the order is 5 on smooth data, and errors 5, 6 and 7 have tests.
 
@@ -137,3 +137,7 @@ test.
 | 2026-12-31 | The site is deployed by hand until M8, and the release workflow is written in M9 |
 | 2026-12-31 | Fragments that do not have the volume of the original particle, within 5%, are an error; smaller differences are corrected |
 | 2026-12-31 | Fragments can also be defined by volume fractions (`Daughters::self_similar`, `discrete`), which do not depend on the internal coordinate |
+| 2026-12-31 | WENO: `eps` is relative to the mean square of each stencil, not to the largest value of the grid |
+| 2026-12-31 | WENO: next to the limits of the grid, only stencils inside the grid are used, with a limiter. HR-WENO extends the function with a constant, which gives order 1 there |
+| 2026-12-31 | Growth uses the same out-of-domain rule: particles that reach a limit leave (default) or stay in the nearest cell |
+| 2026-12-31 | Nuclei enter the first cell for any growth rate, also zero or negative |
