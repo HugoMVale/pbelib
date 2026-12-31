@@ -1,7 +1,9 @@
 name: Build and deploy pages
 
-# Started by hand until the documentation is written (milestone M8)
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:

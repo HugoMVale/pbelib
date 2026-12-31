@@ -141,7 +141,7 @@ jobs:
       - run: uv build --wheel
       - name: Test the wheel
         shell: bash
-        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with scipy pytest tests/python
+        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with scipy --with matplotlib pytest tests/python
 
   docs:
     name: Documentation

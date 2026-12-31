@@ -2,10 +2,33 @@
 
 Population balance equations in Rust: aggregation, breakage, growth, sources and flow.
 
-> **Status:** in development, not ready for use. See the
+> **Status:** in development, not released yet. See the
 > [plan](https://github.com/HugoMVale/pbelib/blob/main/specs/PLAN.md).
 
-There are also [Python bindings](https://github.com/HugoMVale/pbelib).
+```rust
+use pbelib::terms::{Aggregation, Breakage, Daughters};
+use pbelib::{Grid1, Options, Pbe1, Problem, kernels};
+
+let grid = Grid1::logarithmic(1e-4, 100.0, 100)?;
+let u0 = grid.cell_averages(|x| (-x).exp())?;
+let mut pbe = Pbe1::builder(grid)
+    .aggregation(Aggregation::from_kernel(kernels::sum(0.5)))
+    .breakage(Breakage::new(|x, _t, _y| 0.1 * x, Daughters::uniform()))
+    .build()?;
+
+// Standalone: integrate the equation
+let solution = pbe.solve(&Problem::new((0.0, 1.0), u0.clone()), &Options::default())?;
+let numbers = solution.moments(0.0)?;
+
+// Embedded: compute the right-hand side, for any other solver
+let mut dudt = vec![0.0; u0.len()];
+pbe.rhs(0.0, &u0, &[], &mut dudt)?;
+# assert!(numbers[solution.len() - 1] < numbers[0]);
+# Ok::<(), pbelib::Error>(())
+```
+
+The [documentation](https://hugomvale.github.io/pbelib/) describes the methods, and also the Python
+bindings.
 
 ## Features
 

@@ -283,10 +283,12 @@ class Pbe1:
             Absolute tolerance for `u`. By default, there is a different value for each
             cell. It is the density for which the number of particles in the cell, and the
             moments of order 1, 2 and 3, are a fraction ``rtol/1000`` of the initial
-            total.
+            total. If there are no particles at the initial time, their rates of formation
+            are used instead; if these are zero too, a value must be given.
         atol_y : array_like, optional
             Absolute tolerance for each element of `y`. By default, a fraction
-            ``rtol/1000`` of the initial value.
+            ``rtol/1000`` of the initial value. If that is 0, the change with the initial
+            derivative is used instead, or 1 if that is 0 too.
         max_steps : int, default 100000
             Maximum number of steps. More are an error.
 

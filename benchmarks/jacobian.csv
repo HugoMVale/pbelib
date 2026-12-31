@@ -1,0 +1,6 @@
+Term,50 cells,100 cells,200 cells,400 cells
+"Aggregation, built-in",15.5,57.2,257,1.11e+03
+"Aggregation, function",19.8,68.2,287,1.31e+03
+"Breakage, `Invariant`",4.06,12,43.4,167
+"Breakage, function",5.12,13.3,45.5,168
+"Growth, function",9.87,20,45.6,115

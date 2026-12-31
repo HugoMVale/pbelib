@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M7 is in review. Next: M8.
+**Current state:** M8 is in review. Next: M9.
 
 ## How it works
 
@@ -23,8 +23,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M4 Growth | M1 | done |
 | M5 Embedded mode | M2, M3, M4 | done |
 | M6 Standalone mode | M5 | done |
-| M7 Python | M6 | in review |
-| M8 Documentation | M7 | |
+| M7 Python | M6 | done |
+| M8 Documentation | M7 | in review |
 | M9 Release 0.1 | M8 | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
@@ -105,10 +105,10 @@ test.
 
 ## M8 Documentation
 
-- [ ] User guide and theory
-- [ ] Examples: aggregation, breakage, crystallizer
-- [ ] Benchmarks
-- [ ] Deploy the site automatically
+- [x] User guide and theory
+- [x] Examples: aggregation, breakage, crystallizer
+- [x] Benchmarks
+- [x] Deploy the site automatically
 
 **Done when** the examples are tested and the site builds without warnings.
 
@@ -152,3 +152,5 @@ test.
 | 2026-12-31 | Python: the terms are objects that are given to `Pbe1`. Each function can be a number, a vectorized function, or `Invariant(f)` |
 | 2026-12-31 | Python: the module `_core` receives only functions that return arrays with the right shape; the checks and their messages are in the package |
 | 2026-12-31 | Python: the examples in docstrings are tested |
+| 2026-12-31 | The name stays `pbelib`; `pbesol` is a well-known density functional |
+| 2026-12-31 | The figures of the documentation are drawn by the scripts in `examples/` when the site is built, and the tests compare the scripts with analytical solutions |
