@@ -1,0 +1,520 @@
+//! Breakage, by the fixed pivot method of Kumar and Ramkrishna (1996).
+
+use std::fmt;
+
+use super::{OutOfDomain, Pivots, Rates, Target, Validity};
+use crate::error::{Error, Result, check_finite, check_len};
+use crate::function::{PairFunction, Pointwise, RateFunction};
+use crate::grid::Grid1;
+use crate::quadrature::GaussLegendre;
+
+/// Points of the quadrature in each interval.
+const POINTS: usize = 4;
+/// Largest interval of the quadrature, relative to the particle that breaks.
+const MAX_INTERVAL: f64 = 1.0 / 8.0;
+/// Largest relative difference between the volume of a particle and that of its fragments. Smaller
+/// differences are attributed to the quadrature, and corrected.
+const VOLUME_TOLERANCE: f64 = 0.05;
+
+/// Breakage of particles.
+///
+/// The rate of change of the number density `u` is
+///
+/// ```text
+/// du/dt = ∫(x,∞) d(x, x') b(x') u(x') dx' - b(x) u(x)
+/// ```
+///
+/// where `b(x, t, y)` is the breakage frequency, and `d(x, x', t, y)` is the number density of the
+/// fragments `x` of a particle `x'`, see [`Daughters`]. Breakage conserves the moment `m`, which is 1
+/// (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter.
+///
+/// # Method
+///
+/// The particles of each cell are taken to be at its center (pivot). A fragment between two pivots is
+/// distributed over both, such that the number of particles and the moment `m` are conserved
+/// ([Kumar & Ramkrishna, 1996](https://doi.org/10.1016/0009-2509(96)88489-2)). Between the start of the
+/// grid and the first pivot, only the moment `m` can be conserved. [`OutOfDomain`] defines what happens
+/// to fragments smaller than the grid.
+///
+/// # Examples
+///
+/// ```
+/// use pbelib::{Grid1, terms::{Breakage, Daughters}};
+///
+/// let grid = Grid1::geometric(0.0, 100.0, 1.1, 80)?;
+/// let u = grid.cell_averages(|x| (-x).exp())?;
+///
+/// let mut term = Breakage::new(|x, _t, y| y[0] * x, Daughters::uniform()).on(&grid)?;
+/// let rates = term.rates(0.0, &u, &[2.0])?;
+///
+/// // The mass is conserved
+/// let (birth, death) = (grid.moment(rates.birth, 1.0)?, grid.moment(rates.death, 1.0)?);
+/// assert!((birth / death - 1.0).abs() < 1e-12);
+/// # Ok::<(), pbelib::Error>(())
+/// ```
+pub struct Breakage {
+    frequency: Box<dyn RateFunction>,
+    daughters: Daughters,
+    moment: f64,
+    out_of_domain: OutOfDomain,
+}
+
+impl Breakage {
+    /// Define breakage with a closure for the frequency, `b(x, t, y)`.
+    #[must_use]
+    pub fn new(
+        frequency: impl Fn(f64, f64, &[f64]) -> f64 + Send + Sync + 'static,
+        daughters: Daughters,
+    ) -> Self {
+        Self::from_function(Pointwise(frequency), daughters)
+    }
+
+    /// Define breakage with any [`RateFunction`] for the frequency.
+    #[must_use]
+    pub fn from_function(frequency: impl RateFunction + 'static, daughters: Daughters) -> Self {
+        Self {
+            frequency: Box::new(frequency),
+            daughters,
+            moment: 1.0,
+            out_of_domain: OutOfDomain::default(),
+        }
+    }
+
+    /// Set the conserved moment (default: 1). It can be fractional.
+    #[must_use]
+    pub fn moment(mut self, moment: f64) -> Self {
+        self.moment = moment;
+        self
+    }
+
+    /// Set what happens to fragments smaller than the grid (default: they are discarded).
+    #[must_use]
+    pub fn out_of_domain(mut self, rule: OutOfDomain) -> Self {
+        self.out_of_domain = rule;
+        self
+    }
+
+    /// Prepare the term for a grid.
+    ///
+    /// # Errors
+    ///
+    /// If the grid has negative values, if the moment is not finite and positive, or if the
+    /// [`Daughters`] are not valid.
+    pub fn on(self, grid: &Grid1) -> Result<BreakageTerm> {
+        BreakageTerm::new(self, grid)
+    }
+}
+
+impl fmt::Debug for Breakage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Breakage")
+            .field("daughters", &self.daughters)
+            .field("moment", &self.moment)
+            .field("out_of_domain", &self.out_of_domain)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Fragments formed when a particle breaks.
+///
+/// Except for [`new`](Self::new) and [`from_function`](Self::from_function), the fragments are defined
+/// by the fraction `z` of the volume of the original particle that they contain. Here, volume means
+/// the conserved quantity `x^m`, for example `z = (x/x')^3` if `x` is a diameter. These definitions are
+/// the same for any internal coordinate.
+///
+/// # Examples
+///
+/// ```
+/// use pbelib::terms::Daughters;
+///
+/// // Two fragments, with a parabolic distribution of volumes
+/// let parabolic = Daughters::self_similar(|z| 12.0 * z * (1.0 - z));
+/// // A small fragment with 1% of the volume, and a large one
+/// let erosion = Daughters::discrete([(0.01, 1.0), (0.99, 1.0)]);
+/// ```
+pub struct Daughters(Kind);
+
+enum Kind {
+    Function(Box<dyn PairFunction>),
+    SelfSimilar(Box<dyn Fn(f64) -> f64 + Send + Sync>),
+    Discrete(Vec<(f64, f64)>),
+}
+
+impl Daughters {
+    /// Continuous distribution given by a closure `d(x, x', t, y)`, the number density of the fragments
+    /// `x` of a particle `x'`. It is only evaluated for `0 < x < x'`.
+    ///
+    /// The fragments must have the volume of the original particle: `∫(0,x') x^m d(x, x') dx = x'^m`.
+    /// Differences up to 5%, due to the numerical integration, are corrected. Larger ones are an error,
+    /// which means that the distribution is wrong or too narrow. Use [`discrete`](Self::discrete) for
+    /// very narrow distributions.
+    #[must_use]
+    pub fn new(
+        distribution: impl Fn(f64, f64, f64, &[f64]) -> f64 + Send + Sync + 'static,
+    ) -> Self {
+        Self::from_function(Pointwise(distribution))
+    }
+
+    /// Continuous distribution given by any [`PairFunction`], with the conditions of
+    /// [`new`](Self::new).
+    #[must_use]
+    pub fn from_function(distribution: impl PairFunction + 'static) -> Self {
+        Self(Kind::Function(Box::new(distribution)))
+    }
+
+    /// Continuous distribution given by the number density `f(z)` of the volume fractions `z`, between
+    /// 0 and 1. The fragments must have the volume of the original particle: `∫(0,1) z f(z) dz = 1`,
+    /// with the tolerance of [`new`](Self::new).
+    #[must_use]
+    pub fn self_similar(distribution: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Self {
+        Self(Kind::SelfSimilar(Box::new(distribution)))
+    }
+
+    /// Two fragments, where all volume fractions have the same probability. This is random scission:
+    /// `d(x, x') = 2/x'` if `x` is a volume.
+    #[must_use]
+    pub fn uniform() -> Self {
+        Self::self_similar(|_| 2.0)
+    }
+
+    /// Given fragments, as pairs of volume fraction and number of fragments. The sum of the products of
+    /// both must be 1.
+    #[must_use]
+    pub fn discrete(fragments: impl IntoIterator<Item = (f64, f64)>) -> Self {
+        Self(Kind::Discrete(fragments.into_iter().collect()))
+    }
+
+    /// A number of equal fragments, at least 2.
+    #[must_use]
+    pub fn equal(number: u32) -> Self {
+        // One fragment is not breakage; zero gives an invalid fraction
+        let number = if number < 2 { 0.0 } else { f64::from(number) };
+        Self::discrete([(1.0 / number, number)])
+    }
+}
+
+impl fmt::Debug for Daughters {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Kind::Function(_) => f.write_str("Function"),
+            Kind::SelfSimilar(_) => f.write_str("SelfSimilar"),
+            Kind::Discrete(fragments) => f.debug_tuple("Discrete").field(fragments).finish(),
+        }
+    }
+}
+
+/// Distribution that depends on time or environment, or that was not evaluated yet, and the points
+/// where it is evaluated.
+struct Distribution {
+    function: Box<dyn PairFunction>,
+    /// Fragments and original particles, for all points of the first cell, then of the second, ...
+    x1: Vec<f64>,
+    x2: Vec<f64>,
+    points: Vec<Point>,
+    /// Number of points up to the end of each cell.
+    ends: Vec<usize>,
+    values: Vec<f64>,
+    validity: Validity,
+}
+
+/// Point of the quadrature.
+struct Point {
+    weight: f64,
+    volume: f64,
+    target: Target,
+}
+
+/// Breakage on a given grid. Created by [`Breakage::on`].
+pub struct BreakageTerm {
+    frequency: Box<dyn RateFunction>,
+    centers: Vec<f64>,
+    widths: Vec<f64>,
+    values: Vec<f64>,
+    validity: Validity,
+    /// None if the fragments do not depend on time or environment.
+    distribution: Option<Distribution>,
+    fragments: Fragments,
+    birth: Vec<f64>,
+    death: Vec<f64>,
+}
+
+impl BreakageTerm {
+    fn new(definition: Breakage, grid: &Grid1) -> Result<Self> {
+        let n = grid.ncells();
+        let moment = definition.moment;
+        let pivots = Pivots::new(grid, moment, definition.out_of_domain)?;
+        let mut fragments = Fragments::new(&pivots);
+        let distribution = match definition.daughters.0 {
+            Kind::Function(function) => Some(Distribution::new(function, grid, moment, &pivots)),
+            Kind::SelfSimilar(f) => {
+                let rule = GaussLegendre::new(POINTS);
+                let limits = limits(pivots.start, &pivots.volumes);
+                for (k, &parent) in pivots.volumes.iter().enumerate() {
+                    for (volume, weight) in points(&rule, &limits, parent) {
+                        let number = weight / parent * f(volume / parent);
+                        fragments.add(k, number, volume, &pivots.assign(volume));
+                    }
+                    fragments.normalize(k);
+                    fragments.check(k, grid.centers()[k])?;
+                }
+                None
+            }
+            Kind::Discrete(list) => {
+                check_discrete(&list)?;
+                for (k, &parent) in pivots.volumes.iter().enumerate() {
+                    for (fraction, number) in &list {
+                        let volume = fraction * parent;
+                        fragments.add(k, *number, volume, &pivots.assign(volume));
+                    }
+                    fragments.normalize(k);
+                }
+                None
+            }
+        };
+        Ok(Self {
+            validity: Validity::new(definition.frequency.is_invariant()),
+            frequency: definition.frequency,
+            centers: grid.centers().to_vec(),
+            widths: grid.widths().to_vec(),
+            values: vec![0.0; n],
+            distribution,
+            fragments,
+            birth: vec![0.0; n],
+            death: vec![0.0; n],
+        })
+    }
+
+    /// Compute the rates of birth and death.
+    ///
+    /// The functions are evaluated only if `t` or `y` is not the same as in the last call.
+    ///
+    /// # Arguments
+    ///
+    /// - `t`: time.
+    /// - `u`: cell averages of the number density.
+    /// - `y`: environment variables.
+    ///
+    /// # Errors
+    ///
+    /// If the length of `u` is not the number of cells, if a function fails or is not finite, or if the
+    /// fragments do not have the volume of the original particle. The fragments of particles with
+    /// frequency 0 are not checked.
+    pub fn rates(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<Rates<'_>> {
+        check_len("u", u, self.widths.len())?;
+        self.validity.update(t, y, || {
+            self.frequency
+                .evaluate(&self.centers, t, y, &mut self.values)?;
+            check_finite("breakage frequency", &self.values)
+        })?;
+        if let Some(distribution) = &mut self.distribution {
+            distribution.update(t, y, &mut self.fragments)?;
+        }
+
+        self.birth.fill(0.0);
+        let mut loss = 0.0;
+        for (k, frequency) in self.values.iter().enumerate() {
+            self.death[k] = frequency * u[k];
+            #[allow(clippy::float_cmp)] // Only exactly 0 means that the particles do not break
+            if *frequency == 0.0 {
+                continue;
+            }
+            self.fragments.check(k, self.centers[k])?;
+            let events = self.death[k] * self.widths[k];
+            for (birth, number) in self.birth.iter_mut().zip(self.fragments.row(k)) {
+                *birth += number * events;
+            }
+            loss += self.fragments.losses[k] * events;
+        }
+        for (birth, width) in self.birth.iter_mut().zip(&self.widths) {
+            *birth /= width;
+        }
+        Ok(Rates {
+            birth: &self.birth,
+            death: &self.death,
+            loss,
+        })
+    }
+}
+
+impl fmt::Debug for BreakageTerm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BreakageTerm")
+            .field("ncells", &self.widths.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Numbers of fragments in each cell, for one original particle of each cell.
+struct Fragments {
+    /// Volumes of the original particles.
+    parents: Vec<f64>,
+    /// Triangular matrix: cell 0 for a particle of cell 0, cells 0 and 1 for a particle of cell 1, ...
+    numbers: Vec<f64>,
+    /// Volume of the fragments that leave the domain.
+    losses: Vec<f64>,
+    /// Volume of all fragments relative to that of the particle, before the normalization.
+    volumes: Vec<f64>,
+}
+
+impl Fragments {
+    fn new(pivots: &Pivots) -> Self {
+        let n = pivots.volumes.len();
+        Self {
+            parents: pivots.volumes.clone(),
+            numbers: vec![0.0; n * (n + 1) / 2],
+            losses: vec![0.0; n],
+            volumes: vec![0.0; n],
+        }
+    }
+
+    /// Numbers of fragments in the cells `0..=k`.
+    fn row(&self, k: usize) -> &[f64] {
+        let start = k * (k + 1) / 2;
+        &self.numbers[start..=start + k]
+    }
+
+    fn row_mut(&mut self, k: usize) -> &mut [f64] {
+        let start = k * (k + 1) / 2;
+        &mut self.numbers[start..=start + k]
+    }
+
+    fn clear(&mut self) {
+        self.numbers.fill(0.0);
+        self.losses.fill(0.0);
+        self.volumes.fill(0.0);
+    }
+
+    /// Add fragments of a particle of cell `k`.
+    fn add(&mut self, k: usize, number: f64, volume: f64, target: &Target) {
+        self.volumes[k] += number * volume / self.parents[k];
+        if target.lower == self.parents.len() {
+            self.losses[k] += number * target.weights[0];
+            return;
+        }
+        // A fragment can be as large as the particle; then the second weight is 0
+        for (cell, weight) in self.row_mut(k)[target.lower..]
+            .iter_mut()
+            .zip(target.weights)
+        {
+            *cell += number * weight;
+        }
+    }
+
+    /// Correct the numbers, so that the fragments have the volume of the original particle.
+    fn normalize(&mut self, k: usize) {
+        let volume = self.volumes[k];
+        self.losses[k] /= volume;
+        for number in self.row_mut(k) {
+            *number /= volume;
+        }
+    }
+
+    /// Check that the correction was small.
+    fn check(&self, k: usize, x: f64) -> Result<()> {
+        let volume = self.volumes[k];
+        if (volume - 1.0).abs() <= VOLUME_TOLERANCE {
+            Ok(())
+        } else {
+            Err(Error::invalid(
+                "daughters",
+                format!(
+                    "the fragments of a particle x = {x} have {volume} times its volume (x^moment); \
+                     the distribution is wrong, or too narrow to be integrated"
+                ),
+            ))
+        }
+    }
+}
+
+impl Distribution {
+    fn new(function: Box<dyn PairFunction>, grid: &Grid1, moment: f64, pivots: &Pivots) -> Self {
+        let rule = GaussLegendre::new(POINTS);
+        let limits = limits(grid.edges()[0], grid.centers());
+        let (mut x1, mut x2, mut all, mut ends) = (vec![], vec![], vec![], vec![]);
+        for (&parent, &parent_volume) in grid.centers().iter().zip(&pivots.volumes) {
+            for (x, weight) in points(&rule, &limits, parent) {
+                // Rounding must not make the fragment larger than the particle
+                let volume = x.powf(moment).min(parent_volume);
+                x1.push(x);
+                x2.push(parent);
+                all.push(Point {
+                    weight,
+                    volume,
+                    target: pivots.assign(volume),
+                });
+            }
+            ends.push(all.len());
+        }
+        Self {
+            validity: Validity::new(function.is_invariant()),
+            function,
+            values: vec![0.0; x1.len()],
+            x1,
+            x2,
+            points: all,
+            ends,
+        }
+    }
+
+    fn update(&mut self, t: f64, y: &[f64], fragments: &mut Fragments) -> Result<()> {
+        self.validity.update(t, y, || {
+            self.function
+                .evaluate(&self.x1, &self.x2, t, y, &mut self.values)?;
+            fragments.clear();
+            let mut start = 0;
+            for (k, &end) in self.ends.iter().enumerate() {
+                let values = &self.values[start..end];
+                for (point, value) in self.points[start..end].iter().zip(values) {
+                    fragments.add(k, point.weight * value, point.volume, &point.target);
+                }
+                fragments.normalize(k);
+                start = end;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Limits of the intervals for the quadrature: 0, the start of the grid, and the pivots. The number of
+/// fragments that go to each cell is not smooth there.
+fn limits(start: f64, pivots: &[f64]) -> Vec<f64> {
+    let mut limits = vec![0.0];
+    if start > 0.0 {
+        limits.push(start);
+    }
+    limits.extend(pivots);
+    limits
+}
+
+/// Points and weights to integrate from 0 to `parent`, which is one of the limits.
+fn points(rule: &GaussLegendre, limits: &[f64], parent: f64) -> Vec<(f64, f64)> {
+    let mut points = Vec::new();
+    for pair in limits.windows(2).take_while(|pair| pair[1] <= parent) {
+        let (a, width) = (pair[0], pair[1] - pair[0]);
+        // At most 8 parts, because the width is at most that of the particle
+        let parts = (width / (parent * MAX_INTERVAL)).ceil().max(1.0);
+        let mut part = 0.0;
+        while part < parts {
+            let (left, right) = (part / parts, (part + 1.0) / parts);
+            points.extend(rule.points(a + left * width, a + right * width));
+            part += 1.0;
+        }
+    }
+    points
+}
+
+fn check_discrete(fragments: &[(f64, f64)]) -> Result<()> {
+    let valid = fragments
+        .iter()
+        .all(|(z, number)| *z > 0.0 && *z < 1.0 && *number > 0.0 && number.is_finite());
+    let volume: f64 = fragments.iter().map(|(z, number)| z * number).sum();
+    if valid && (volume - 1.0).abs() < 1e-9 {
+        Ok(())
+    } else {
+        Err(Error::invalid(
+            "daughters",
+            "the fractions must be between 0 and 1, the numbers positive, and the sum of their \
+             products 1; equal fragments must be at least 2",
+        ))
+    }
+}

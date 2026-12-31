@@ -65,8 +65,11 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
 - **Functions** receive `t` and `y`. In Python they are vectorized: one call with NumPy arrays instead of one call per pair of cells. Common kernels are built in, and need no Python calls.
 - **Caching**: the aggregation and breakage matrices depend on `(t, y)` but not on `u`. They are recomputed only if `t` or `y` changes, and never if the function is `Invariant`, i.e. depends only on the internal coordinate.
 - **Aggregation**: pairs are assigned to cells by binary search, O(n² log n) instead of O(n³).
-- **Out-of-domain rule**, the same for aggregation and breakage: inside the domain, the chosen moment is always conserved. Between the last pivot and the end of the grid, this means that the number is not conserved. Outside, particles are discarded (default) or moved to the nearest cell. The rate of loss can be queried, and `solve` reports the total.
-- **Breakage**: continuous fragment distributions, and discrete ones such as splitting into two equal halves.
+- **Out-of-domain rule**, the same for aggregation and breakage: inside the domain, the chosen moment is always conserved. Between the first or last pivot and the limit of the grid, this means that the number is not conserved. Outside, particles are discarded (default) or moved to the nearest cell. The rate of loss can be queried, and `solve` reports the total.
+- **Breakage**: continuous fragment distributions, given as `d(x, x', t, y)` or as a function of the volume fraction `z`, and discrete ones such as splitting into two equal halves. Here, volume means the conserved quantity `x^m`.
+  - Each point of the quadrature is a fragment that is distributed over two pivots like a new particle in aggregation, so the same code applies the out-of-domain rule. The intervals end at the pivots, and are at most 1/8 of the original particle.
+  - The normalization would hide a wrong distribution, so a correction above 5% is an error. In tests with normal distributions, standard deviations down to 2% of the volume were accepted.
+  - Fragments of the first cell return to it, so breakage has no effect there, except for losses below the grid.
 - **Source**: a rate `s(x, t, y)`, and nucleation at the lower boundary combined with growth.
 - **Flow**: inlet distribution, flow rates and volume as functions of `(t, y)`; `dV/dt = q_in - q_out` by default.
 - **Jacobian**: `pbe.jacobian(t, u, y)`, also useful for external solvers. Exact for aggregation, breakage and flow; finite differences for growth.

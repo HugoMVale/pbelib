@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M2 is in review. Next: M3.
+**Current state:** M3 is in review. Next: M4.
 
 ## How it works
 
@@ -18,8 +18,8 @@ This file is the single place where progress is tracked. The design is in [desig
 |:--|:--|:--|
 | M0 Setup | | done |
 | M1 Foundations | M0 | done |
-| M2 Aggregation | M1 | in review |
-| M3 Breakage | M1 | |
+| M2 Aggregation | M1 | done |
+| M3 Breakage | M1 | in review |
 | M4 Growth | M1 | |
 | M5 Embedded mode | M2, M3, M4 | |
 | M6 Standalone mode | M5 | |
@@ -62,10 +62,10 @@ the solver is confirmed or changed.
 
 ## M3 Breakage
 
-- [ ] Fixed pivot term with Gauss-Legendre quadrature, normalization, cached matrix, out-of-domain rule
-- [ ] Continuous and discrete fragment distributions
-- [ ] Analytical solution: linear rate and uniform fragments
-- [ ] Comparison with pbepack
+- [x] Fixed pivot term with Gauss-Legendre quadrature, normalization, cached matrix, out-of-domain rule
+- [x] Continuous and discrete fragment distributions
+- [x] Analytical solution: linear rate and uniform fragments
+- [x] Comparison with pbepack
 
 **Done when** errors 1, 2, 3 and 12 have tests.
 
@@ -135,3 +135,5 @@ test.
 | 2026-12-31 | `Invariant` marks functions that do not depend on `t` or `y`; they are evaluated only once |
 | 2026-12-31 | The conserved moment can be fractional |
 | 2026-12-31 | The site is deployed by hand until M8, and the release workflow is written in M9 |
+| 2026-12-31 | Fragments that do not have the volume of the original particle, within 5%, are an error; smaller differences are corrected |
+| 2026-12-31 | Fragments can also be defined by volume fractions (`Daughters::self_similar`, `discrete`), which do not depend on the internal coordinate |

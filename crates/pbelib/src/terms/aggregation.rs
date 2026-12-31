@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{OutOfDomain, Rates, Validity, pivots};
+use super::{OutOfDomain, Pivots, Rates, Target, Validity};
 use crate::error::{Result, check_finite, check_len};
 use crate::function::{PairFunction, Pointwise};
 use crate::grid::Grid1;
@@ -103,15 +103,6 @@ impl fmt::Debug for Aggregation {
     }
 }
 
-/// Where the particle formed by a pair of cells goes.
-#[derive(Clone, Copy, Debug)]
-struct Target {
-    /// Index of the pivot below the new particle; the other one is the next.
-    lower: usize,
-    /// Fractions of the particle for both pivots.
-    weights: [f64; 2],
-}
-
 /// Aggregation on a given grid. Created by [`Aggregation::on`].
 ///
 /// All pairs of cells `(j, k)`, with `j <= k`, are stored in the order (0, 0), (0, 1), ..., (1, 1), ...
@@ -134,8 +125,7 @@ pub struct AggregationTerm {
 impl AggregationTerm {
     fn new(definition: Aggregation, grid: &Grid1) -> Result<Self> {
         let n = grid.ncells();
-        let pivots = pivots(grid, definition.moment)?;
-        let end = grid.edges()[n].powf(definition.moment);
+        let pivots = Pivots::new(grid, definition.moment, definition.out_of_domain)?;
         let npairs = n * (n + 1) / 2;
         let mut x1 = Vec::with_capacity(npairs);
         let mut x2 = Vec::with_capacity(npairs);
@@ -144,8 +134,7 @@ impl AggregationTerm {
             for k in j..n {
                 x1.push(grid.centers()[j]);
                 x2.push(grid.centers()[k]);
-                let new = pivots[j] + pivots[k];
-                targets.push(find_target(new, &pivots, end, definition.out_of_domain));
+                targets.push(pivots.assign(pivots.volumes[j] + pivots.volumes[k]));
             }
         }
         Ok(Self {
@@ -230,32 +219,5 @@ impl fmt::Debug for AggregationTerm {
         f.debug_struct("AggregationTerm")
             .field("ncells", &self.widths.len())
             .finish_non_exhaustive()
-    }
-}
-
-/// Distribute a new particle of volume `new` over the pivots.
-fn find_target(new: f64, pivots: &[f64], end: f64, rule: OutOfDomain) -> Target {
-    let n = pivots.len();
-    // The new particle is never smaller than the first pivot
-    let lower = pivots.partition_point(|&v| v <= new) - 1;
-    if lower + 1 < n {
-        // Kumar and Ramkrishna (1996), birth term of the discrete equations for aggregation
-        let (a, b) = (pivots[lower], pivots[lower + 1]);
-        let weight = (b - new) / (b - a);
-        Target {
-            lower,
-            weights: [weight, 1.0 - weight],
-        }
-    } else if new <= end || rule == OutOfDomain::Move {
-        Target {
-            lower,
-            weights: [new / pivots[lower], 0.0],
-        }
-    } else {
-        // The element after the last cell is the loss
-        Target {
-            lower: n,
-            weights: [new, 0.0],
-        }
     }
 }
