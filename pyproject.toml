@@ -31,6 +31,7 @@ Changelog = "https://github.com/HugoMVale/pbelib/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
+    "matplotlib>=3.9",
     "pre-commit>=4.0.0",
     "pyrefly>=1.4.0",
     "pytest>=8.4.1",
@@ -67,7 +68,7 @@ xfail_strict = true
 filterwarnings = ["error"]
 
 [tool.pyrefly]
-project-includes = ["python", "tests/python"]
+project-includes = ["python", "tests/python", "examples", "benchmarks"]
 search-path = ["python", "tests/python"]
 
 [tool.coverage.run]

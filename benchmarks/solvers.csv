@@ -1,0 +1,16 @@
+Problem,Solver,Time (ms),Error
+Aggregation,"pbelib, bdf",8.72,5e-07
+Aggregation,"pbelib, tsit45",2.82,2e-06
+Aggregation,"SciPy, LSODA",5.24,2e-07
+Aggregation,"SciPy, BDF",40.2,6e-07
+Aggregation,"SciPy, RK45",6.34,2e-07
+Breakage,"pbelib, bdf",3.77,2e-08
+Breakage,"pbelib, tsit45",22.5,8e-05
+Breakage,"SciPy, LSODA",5.68,2e-08
+Breakage,"SciPy, BDF",19.6,4e-08
+Breakage,"SciPy, RK45",117,9e-05
+Crystallizer,"pbelib, bdf",2.88,3e-07
+Crystallizer,"pbelib, tsit45",0.849,3e-07
+Crystallizer,"SciPy, LSODA",2.37,7e-08
+Crystallizer,"SciPy, BDF",15.8,2e-07
+Crystallizer,"SciPy, RK45",2.68,2e-07

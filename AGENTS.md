@@ -17,7 +17,9 @@
   `crates/pbelib/tests/`.
 - `scripts/reference/`: Fortran program that generates `crates/pbelib/tests/data/pbepack.json` with
   pbepack and HR-WENO. It needs the mamba environment `fortran`; the command is in `app/main.f90`.
-- `docs/`: documentation for users, in reStructuredText.
+- `docs/`: documentation for users, in reStructuredText. The examples in `docs/guide.rst` are tested.
+- `examples/`: scripts shown in the documentation, with their figures. `benchmarks/run.py` writes the
+  tables of `docs/benchmarks.rst`; run it again if the speed or the methods change.
 
 ## Setup and checks
 

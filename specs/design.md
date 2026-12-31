@@ -37,7 +37,9 @@ crates/pbelib/            Rust library, no unsafe code
 crates/pbelib-python/     PyO3 bindings (module pbelib._core), not on crates.io
 python/pbelib/            Python API: docstrings, type hints, py.typed
 scripts/reference/        Fortran program that generates the reference data of the tests
-tests/python/  examples/  docs/  specs/{design.md, PLAN.md}
+examples/                 scripts shown in the documentation
+benchmarks/               run.py writes the tables of the documentation
+tests/python/  docs/  specs/{design.md, PLAN.md}
 ```
 
 ## Interface

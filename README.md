@@ -3,11 +3,12 @@
 [![Test](https://github.com/HugoMVale/pbelib/actions/workflows/test.yml/badge.svg)](https://github.com/HugoMVale/pbelib/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/HugoMVale/pbelib/graph/badge.svg)](https://codecov.io/gh/HugoMVale/pbelib)
 
-Population balance equations in Rust, with Python bindings.
+Population balance equations in Rust, with Python bindings. See the
+[documentation](https://hugomvale.github.io/pbelib/).
 
-> **Status:** in development, not ready for use. The [plan](specs/PLAN.md) shows the progress.
+> **Status:** in development, not released yet. The [plan](specs/PLAN.md) shows the progress.
 
-pbelib will solve equations with one internal coordinate (e.g. particle volume or diameter) and any
+pbelib solves equations with one internal coordinate (e.g. particle volume or diameter) and any
 combination of aggregation, breakage, growth, sources, inflow and outflow. It can be used in two
 modes:
 
@@ -15,6 +16,22 @@ modes:
   condition.
 - **Embedded**: pbelib only computes the right-hand side of the equations, for the ODE or nonlinear
   solver of your choice.
+
+```python
+import numpy as np
+import pbelib
+from scipy.integrate import solve_ivp
+
+grid = pbelib.Grid1.logarithmic(1e-4, 50, 100)
+u0 = grid.cell_averages(lambda x: np.exp(-x))
+breakage = pbelib.Breakage(lambda x, t, y: x, pbelib.Daughters.uniform())
+pbe = pbelib.Pbe1(grid, breakage=breakage)
+
+solution = pbe.solve((0, 2), u0)  # standalone
+result = solve_ivp(pbe.rhs, (0, 2), u0, method="BDF", jac=pbe.jacobian)  # embedded
+```
+
+The same is possible [in Rust](crates/pbelib/README.md).
 
 ## Methods
 
