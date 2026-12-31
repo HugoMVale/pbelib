@@ -57,13 +57,13 @@ let sol = pbe.solve(&problem, &Options::default())?; // standalone
 ```python
 pbe = pbelib.Pbe1(grid, aggregation=..., breakage=..., growth=..., source=..., flow=...)
 sol = pbe.solve((0, 10), u0, y0=y0, dydt=f, t_eval=t)  # standalone
-solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
+solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 ```
 
 ## Main choices
 
 - **State**: `u` is the vector of cell averages, as in pbepack; `y` is the vector of environment variables (concentrations, temperature, volume).
-- **Functions** receive `t` and `y`. In Python they are vectorized: one call with NumPy arrays instead of one call per pair of cells. Common kernels are built in, and need no Python calls.
+- **Functions** receive `t` and `y`. In Python they are vectorized: one call with NumPy arrays instead of one call per pair of cells. Common kernels are built in, and need no Python calls. Instead of a function, a number is also accepted.
 - **Caching**: the aggregation and breakage matrices depend on `(t, y)` but not on `u`. They are recomputed only if `t` or `y` changes, and never if the function is `Invariant`, i.e. depends only on the internal coordinate.
 - **Aggregation**: pairs are assigned to cells by binary search, O(n² log n) instead of O(n³).
 - **Out-of-domain rule**, the same for aggregation and breakage: inside the domain, the chosen moment is always conserved. Between the first or last pivot and the limit of the grid, this means that the number is not conserved. Outside, particles are discarded (default) or moved to the nearest cell. The rate of loss can be queried, and `solve` reports the total.
@@ -93,7 +93,7 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
   - The derivatives of the environment, and those with respect to `y`, are computed by finite differences.
   - Both methods were compared for 100 cells and `rtol = 1e-6`. Tsit45 was 2 to 15 times faster for aggregation, breakage and growth on usual grids. BDF was needed for growth on a logarithmic grid, and for very fast breakage. BDF is the default, because it always works.
 - **Stop condition**: `solve` can stop at a time or when a user function of `(t, u, y)` changes sign.
-- **Errors**: `Result` everywhere in Rust, no panics; exceptions in Python, including those raised in the user's own functions.
+- **Errors**: `Result` everywhere in Rust, no panics; exceptions in Python, including those raised in the user's own functions. `solve` can be interrupted with Ctrl-C, and other Python threads can run meanwhile.
 
 ## Tooling
 

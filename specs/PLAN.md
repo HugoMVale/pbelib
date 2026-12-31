@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M6 is in review. Next: M7.
+**Current state:** M7 is in review. Next: M8.
 
 ## How it works
 
@@ -22,8 +22,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M3 Breakage | M1 | done |
 | M4 Growth | M1 | done |
 | M5 Embedded mode | M2, M3, M4 | done |
-| M6 Standalone mode | M5 | in review |
-| M7 Python | M6 | |
+| M6 Standalone mode | M5 | done |
+| M7 Python | M6 | in review |
 | M8 Documentation | M7 | |
 | M9 Release 0.1 | M8 | |
 
@@ -97,9 +97,9 @@ test.
 
 ## M7 Python
 
-- [ ] Bindings of grids, terms, built-in kernels and both modes
-- [ ] Vectorized functions of the user, and their exceptions
-- [ ] Type hints and NumPy-style docstrings
+- [x] Bindings of grids, terms, built-in kernels and both modes
+- [x] Vectorized functions of the user, and their exceptions
+- [x] Type hints and NumPy-style docstrings
 
 **Done when** the results are those of Rust, and `solve_ivp` and `root` of SciPy work with `rhs`.
 
@@ -149,3 +149,6 @@ test.
 | 2026-12-31 | The solver uses a time from 0 to 1, because `diffsol` has absolute limits for the steps |
 | 2026-12-31 | The default absolute tolerance is different for each cell, based on the first four moments |
 | 2026-12-31 | The losses are integrated together with `u`, so the balances are exact to rounding |
+| 2026-12-31 | Python: the terms are objects that are given to `Pbe1`. Each function can be a number, a vectorized function, or `Invariant(f)` |
+| 2026-12-31 | Python: the module `_core` receives only functions that return arrays with the right shape; the checks and their messages are in the package |
+| 2026-12-31 | Python: the examples in docstrings are tested |

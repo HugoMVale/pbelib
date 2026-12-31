@@ -1,7 +1,11 @@
 //! Grids for the internal coordinate.
 
 use crate::error::{Error, Result, check_finite, check_len};
+use crate::function::RateFunction;
 use crate::quadrature::GaussLegendre;
+
+/// Points of the quadrature in each cell, to compute averages.
+const AVERAGE_POINTS: usize = 5;
 
 /// Grid with one internal coordinate, divided into adjacent cells.
 ///
@@ -195,15 +199,33 @@ impl Grid1 {
     /// # Ok::<(), pbelib::Error>(())
     /// ```
     pub fn cell_averages(&self, mut f: impl FnMut(f64) -> f64) -> Result<Vec<f64>> {
-        let rule = GaussLegendre::new(5);
-        let averages: Vec<f64> = self
-            .edges
+        let (x, weights) = self.average_points();
+        let values: Vec<f64> = x.into_iter().map(&mut f).collect();
+        average(&weights, &values)
+    }
+
+    /// The same as [`cell_averages`](Self::cell_averages), with any [`RateFunction`]. It is evaluated for
+    /// `t = 0`, without environment variables.
+    ///
+    /// # Errors
+    ///
+    /// If the function fails, or if one of its values is not finite.
+    pub fn cell_averages_from_function(&self, f: &impl RateFunction) -> Result<Vec<f64>> {
+        let (x, weights) = self.average_points();
+        let mut values = vec![0.0; x.len()];
+        f.evaluate(&x, 0.0, &[], &mut values)?;
+        average(&weights, &values)
+    }
+
+    /// Points where a function has to be evaluated to compute its averages, [`AVERAGE_POINTS`] for each
+    /// cell, and their weights.
+    pub(crate) fn average_points(&self) -> (Vec<f64>, Vec<f64>) {
+        let rule = GaussLegendre::new(AVERAGE_POINTS);
+        self.edges
             .windows(2)
             .zip(&self.widths)
-            .map(|(e, width)| rule.integrate(e[0], e[1], &mut f) / width)
-            .collect();
-        check_finite("cell averages", &averages)?;
-        Ok(averages)
+            .flat_map(|(e, width)| rule.points(e[0], e[1]).map(move |(x, w)| (x, w / width)))
+            .unzip()
     }
 
     /// Moment of a number density `u`, given by its cell averages:
@@ -230,6 +252,18 @@ impl Grid1 {
             .map(|((u, width), power)| u * width * power)
             .sum())
     }
+}
+
+/// Averages of a function over each cell, see [`Grid1::average_points`].
+pub(crate) fn average(weights: &[f64], values: &[f64]) -> Result<Vec<f64>> {
+    let cells = weights
+        .chunks(AVERAGE_POINTS)
+        .zip(values.chunks(AVERAGE_POINTS));
+    let averages: Vec<f64> = cells
+        .map(|(weights, values)| weights.iter().zip(values).map(|(w, v)| w * v).sum())
+        .collect();
+    check_finite("cell averages", &averages)?;
+    Ok(averages)
 }
 
 /// Append the edges of `ncells` cells of equal width, from the last edge to `xmax`.
@@ -286,6 +320,24 @@ mod tests {
                 assert!((w[1] / w[0] - ratio).abs() < 1e-10, "ratio {ratio}");
             }
         }
+    }
+
+    #[test]
+    fn cell_averages_of_arrays() {
+        let grid = Grid1::geometric(0.0, 3.0, 1.2, 10).unwrap();
+        let expected = grid.cell_averages(f64::exp).unwrap();
+        let function = crate::function::Invariant(f64::exp);
+        assert_eq!(
+            grid.cell_averages_from_function(&function).unwrap(),
+            expected
+        );
+        let function = crate::function::Invariant(f64::ln_1p);
+        assert_ne!(
+            grid.cell_averages_from_function(&function).unwrap(),
+            expected
+        );
+        let function = crate::function::Invariant(|_| f64::NAN);
+        assert!(grid.cell_averages_from_function(&function).is_err());
     }
 
     #[test]

@@ -17,6 +17,7 @@ test = false
 doctest = false
 
 [dependencies]
+numpy = "0.30"
 pbelib = { path = "../pbelib" }
 pyo3 = { version = "0.30", features = ["abi3-py312"] }
 

@@ -142,7 +142,7 @@ pub struct Daughters(Kind);
 
 enum Kind {
     Function(Box<dyn PairFunction>),
-    SelfSimilar(Box<dyn Fn(f64) -> f64 + Send + Sync>),
+    SelfSimilar(Box<dyn RateFunction>),
     Discrete(Vec<(f64, f64)>),
 }
 
@@ -185,6 +185,13 @@ impl Daughters {
     /// with the tolerance of [`invariant`](Self::invariant).
     #[must_use]
     pub fn self_similar(distribution: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Self {
+        Self::self_similar_from_function(Invariant(distribution))
+    }
+
+    /// The same as [`self_similar`](Self::self_similar), with any [`RateFunction`]. It is evaluated only
+    /// once, for `t = 0` and without environment variables.
+    #[must_use]
+    pub fn self_similar_from_function(distribution: impl RateFunction + 'static) -> Self {
         Self(Kind::SelfSimilar(Box::new(distribution)))
     }
 
@@ -267,13 +274,25 @@ impl BreakageTerm {
             Kind::SelfSimilar(f) => {
                 let rule = GaussLegendre::new(POINTS);
                 let limits = limits(pivots.start, &pivots.volumes);
-                for (k, &parent) in pivots.volumes.iter().enumerate() {
-                    for (volume, weight) in points(&rule, &limits, parent) {
-                        let number = weight / parent * f(volume / parent);
-                        fragments.add(k, number, volume, &pivots.assign(volume));
-                    }
+                let volumes = pivots.volumes.iter().enumerate();
+                let all: Vec<(usize, f64, f64)> = volumes
+                    .flat_map(|(k, &parent)| {
+                        let points = points(&rule, &limits, parent).into_iter();
+                        points.map(move |(volume, weight)| (k, volume, weight / parent))
+                    })
+                    .collect();
+                let fractions: Vec<f64> = all
+                    .iter()
+                    .map(|(k, volume, _)| volume / pivots.volumes[*k])
+                    .collect();
+                let mut values = vec![0.0; all.len()];
+                f.evaluate(&fractions, 0.0, &[], &mut values)?;
+                for ((k, volume, weight), value) in all.into_iter().zip(values) {
+                    fragments.add(k, weight * value, volume, &pivots.assign(volume));
+                }
+                for (k, &x) in grid.centers().iter().enumerate() {
                     fragments.normalize(k);
-                    fragments.check(k, grid.centers()[k])?;
+                    fragments.check(k, x)?;
                 }
                 None
             }
