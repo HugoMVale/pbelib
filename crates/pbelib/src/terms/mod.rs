@@ -5,25 +5,28 @@
 
 mod aggregation;
 mod breakage;
+mod growth;
 
 pub use aggregation::{Aggregation, AggregationTerm};
 pub use breakage::{Breakage, BreakageTerm, Daughters};
+pub use growth::{Growth, GrowthRates, GrowthTerm};
 
 use crate::error::{Error, Result};
 use crate::grid::Grid1;
 
-/// What happens to particles that are formed outside the domain of the grid.
+/// What happens to particles that are formed outside the domain of the grid, or grow out of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutOfDomain {
-    /// The particles are discarded. The conserved moment decreases, see [`Rates::loss`].
+    /// The particles are discarded. The amount is reported in [`Rates::loss`] and
+    /// [`GrowthRates::fluxes`].
     #[default]
     Discard,
-    /// The particles are moved to the nearest cell. The conserved moment is kept, but not the number
-    /// of particles.
+    /// The particles are moved to the nearest cell, or stay there. Aggregation and breakage then keep
+    /// the conserved moment, but not the number of particles; growth keeps their number.
     Move,
 }
 
-/// Rates of birth and death of particles, as cell averages of the number density.
+/// Rates of birth and death of particles by aggregation or breakage, as cell averages of the number density.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rates<'a> {
     /// Rate of birth in each cell.

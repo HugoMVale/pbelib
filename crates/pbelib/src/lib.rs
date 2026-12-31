@@ -7,6 +7,7 @@ mod grid;
 pub mod kernels;
 mod quadrature;
 pub mod terms;
+mod weno;
 
 pub use error::{Error, Result};
 pub use grid::Grid1;
