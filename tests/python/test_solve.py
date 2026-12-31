@@ -203,7 +203,10 @@ def slow_problem() -> Pbe1:
 
 
 def test_interrupt():
-    """Ctrl-C stops the integration, also if no function of the user is called."""
+    """Ctrl-C stops the integration, also if no function of the user is called.
+
+    The signal comes from another thread, which can only run if `solve` allows it.
+    """
     timer = threading.Timer(0.3, signal.raise_signal, [signal.SIGINT])
     timer.start()
     start = time.perf_counter()
@@ -212,23 +215,3 @@ def test_interrupt():
             (0, 1e7), np.zeros(100), t_eval=[1e7], method="tsit45", max_steps=10**9
         )
     assert time.perf_counter() - start < 10
-
-
-def test_other_threads():
-    """Other threads can run during the integration."""
-    count = 0
-    finished = threading.Event()
-
-    def work():
-        nonlocal count
-        while not finished.wait(0.001):
-            count += 1
-
-    thread = threading.Thread(target=work)
-    thread.start()
-    try:
-        slow_problem().solve((0, 100), np.zeros(100), t_eval=[100], method="tsit45")
-    finally:
-        finished.set()
-        thread.join()
-    assert count > 5

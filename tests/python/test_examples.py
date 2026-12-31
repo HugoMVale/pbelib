@@ -7,8 +7,6 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-import matplotlib.pyplot
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -39,11 +37,13 @@ def test_guide():
 
 def run(name: str) -> dict[str, Any]:
     """Run a script of the examples, and return its variables."""
-    matplotlib.use("agg")
-    # Matplotlib warns that it cannot show the figure, and about its dependencies
+    # Matplotlib warns that it cannot show the figure, and old versions about dependencies
     with warnings.catch_warnings(action="ignore"):
+        import matplotlib.pyplot as plt
+
+        plt.switch_backend("agg")
         variables = runpy.run_path(str(ROOT / "examples" / f"{name}.py"))
-    matplotlib.pyplot.close("all")
+    plt.close("all")
     return variables
 
 
