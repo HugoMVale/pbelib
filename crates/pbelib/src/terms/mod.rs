@@ -229,21 +229,71 @@ impl Averages {
     }
 }
 
-/// Square matrix of the derivatives of the rates `i` with respect to `u[j]`, stored by rows.
-pub(crate) struct Jacobian<'a> {
-    values: &'a mut [f64],
-    ncells: usize,
+/// What leaves the domain of the grid, per unit of volume of the system. It is not reduced by outflow.
+///
+/// These are rates in the result of [`Pbe1::losses`](crate::Pbe1::losses), and totals since the initial
+/// time in [`Solution`](crate::Solution).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Losses {
+    /// Conserved moment of the particles that are formed by aggregation and breakage outside the grid.
+    pub moment: f64,
+    /// Number of particles that reach the lower limit of the grid by negative growth.
+    pub lower: f64,
+    /// Number of particles that reach the upper limit of the grid by growth.
+    pub upper: f64,
 }
 
-impl<'a> Jacobian<'a> {
-    /// Create a matrix with zeros. There must be `ncells^2` values.
-    pub(crate) fn zeros(values: &'a mut [f64], ncells: usize) -> Self {
-        values.fill(0.0);
-        Self { values, ncells }
+impl Losses {
+    #[cfg(feature = "solver")]
+    pub(crate) const LEN: usize = 3;
+
+    #[cfg(feature = "solver")]
+    pub(crate) fn to_array(self) -> [f64; Self::LEN] {
+        [self.moment, self.lower, self.upper]
     }
 
-    fn add(&mut self, i: usize, j: usize, value: f64) {
-        self.values[i * self.ncells + j] += value;
+    #[cfg(feature = "solver")]
+    pub(crate) fn from_slice(values: &[f64]) -> Self {
+        Self {
+            moment: values[0],
+            lower: values[1],
+            upper: values[2],
+        }
+    }
+}
+
+/// Matrix of derivatives, stored by rows. The rate of `u[i]` is in row `i`, and `u[j]` in column `j`.
+pub(crate) struct Jacobian<'a> {
+    values: &'a mut [f64],
+    ncolumns: usize,
+    /// First of the rows for [`Losses`], if they are needed.
+    losses: Option<usize>,
+}
+
+/// Position of each element of [`Losses`].
+const LOSS_MOMENT: usize = 0;
+const LOSS_LOWER: usize = 1;
+const LOSS_UPPER: usize = 2;
+
+impl<'a> Jacobian<'a> {
+    /// Create a matrix with zeros.
+    pub(crate) fn zeros(values: &'a mut [f64], ncolumns: usize, losses: Option<usize>) -> Self {
+        values.fill(0.0);
+        Self {
+            values,
+            ncolumns,
+            losses,
+        }
+    }
+
+    pub(crate) fn add(&mut self, i: usize, j: usize, value: f64) {
+        self.values[i * self.ncolumns + j] += value;
+    }
+
+    fn add_loss(&mut self, loss: usize, j: usize, value: f64) {
+        if let Some(first) = self.losses {
+            self.add(first + loss, j, value);
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{Jacobian, OutOfDomain, Pivots, Rates, Target, Validity};
+use super::{Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity};
 use crate::error::{Result, check_finite, check_len};
 use crate::function::{PairFunction, Pointwise};
 use crate::grid::Grid1;
@@ -220,6 +220,9 @@ impl AggregationTerm {
                 for (column, events) in [(j, factor * u[k]), (k, factor * u[j])] {
                     for (i, weight) in (target.lower..n).zip(target.weights) {
                         out.add(i, column, weight * events / self.widths[i]);
+                    }
+                    if target.lower == n {
+                        out.add_loss(LOSS_MOMENT, column, target.weights[0] * events);
                     }
                     for i in [j, k] {
                         out.add(i, column, -events / self.widths[i]);

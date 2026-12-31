@@ -36,6 +36,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --package pbelib --no-default-features --all-targets -- -D warnings
       - run: cargo doc --locked --package pbelib --no-deps
         env:
           RUSTDOCFLAGS: -D warnings

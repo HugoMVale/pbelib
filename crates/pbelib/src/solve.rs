@@ -1,0 +1,928 @@
+//! Standalone mode: integration of the equation in time.
+//!
+//! The solver is an implementation detail, and none of its types are public.
+
+use std::cell::{Cell, RefCell};
+use std::fmt;
+
+use diffsol::error::OdeSolverError;
+use diffsol::{
+    DiffsolError, NalgebraLU, NalgebraMat, NalgebraVec, OdeBuilder, OdeEquations, OdeSolverMethod,
+    OdeSolverStopReason,
+};
+
+use crate::error::{Error, Result, check_finite, check_len};
+use crate::grid::Grid1;
+use crate::pbe::Pbe1;
+use crate::terms::{Jacobian, Losses};
+
+/// Default absolute tolerance, relative to the relative tolerance and to the typical values.
+const DEFAULT_ATOL: f64 = 1e-3;
+/// Step of the finite differences for the environment, relative to the values.
+const DIFFERENCE: f64 = 1e-7;
+
+/// Function for the derivatives of the environment variables, `dy/dt = f(t, u, y)`. A closure is
+/// converted by [`Problem::dydt`].
+pub trait EnvironmentFunction {
+    /// Evaluate the function, and write the results to `dydt`, which has the length of `y`.
+    ///
+    /// # Errors
+    ///
+    /// If the function fails. The error should be [`Error::Function`].
+    fn evaluate(&self, t: f64, u: &[f64], y: &[f64], dydt: &mut [f64]) -> Result<()>;
+}
+
+/// Function `f(t, u, y)` that stops the integration when it changes sign. A closure is converted by
+/// [`Problem::stop_when`].
+pub trait StopFunction {
+    /// Evaluate the function.
+    ///
+    /// # Errors
+    ///
+    /// If the function fails. The error should be [`Error::Function`].
+    fn evaluate(&self, t: f64, u: &[f64], y: &[f64]) -> Result<f64>;
+}
+
+struct Closure<F>(F);
+
+impl<F: Fn(f64, &[f64], &[f64], &mut [f64])> EnvironmentFunction for Closure<F> {
+    fn evaluate(&self, t: f64, u: &[f64], y: &[f64], dydt: &mut [f64]) -> Result<()> {
+        (self.0)(t, u, y, dydt);
+        Ok(())
+    }
+}
+
+impl<F: Fn(f64, &[f64], &[f64]) -> f64> StopFunction for Closure<F> {
+    fn evaluate(&self, t: f64, u: &[f64], y: &[f64]) -> Result<f64> {
+        Ok((self.0)(t, u, y))
+    }
+}
+
+/// Initial value problem for [`Pbe1::solve`].
+///
+/// # Examples
+///
+/// The growth rate is proportional to the concentration `y[0]`, which decreases as particles grow:
+///
+/// ```
+/// use pbelib::{Grid1, Options, Pbe1, Problem, terms::Growth};
+///
+/// let grid = Grid1::linear(0.0, 10.0, 100)?;
+/// let u0 = grid.cell_averages(|x| x * (-2.0 * x).exp())?;
+/// let mut pbe = Pbe1::builder(grid.clone())
+///     .growth(Growth::new(|_x, _t, y| y[0]))
+///     .build()?;
+///
+/// let problem = Problem::new((0.0, 5.0), u0)
+///     .y0(vec![1.0])
+///     .dydt(move |_t, u, y, dydt| dydt[0] = -y[0] * grid.moment(u, 0.0).unwrap());
+/// let solution = pbe.solve(&problem, &Options::default())?;
+///
+/// let last = solution.len() - 1;
+/// // The number of particles is 1/4
+/// assert!((solution.y(last)[0] - (-5.0_f64 / 4.0).exp()).abs() < 1e-3);
+/// # Ok::<(), pbelib::Error>(())
+/// ```
+pub struct Problem {
+    tspan: (f64, f64),
+    u0: Vec<f64>,
+    y0: Vec<f64>,
+    dydt: Option<Box<dyn EnvironmentFunction>>,
+    stop: Option<Box<dyn StopFunction>>,
+    times: Option<Vec<f64>>,
+}
+
+impl Problem {
+    /// Define a problem by the initial and final time, and the initial cell averages of the number
+    /// density. The final time must be larger than the initial time.
+    #[must_use]
+    pub fn new(tspan: (f64, f64), u0: impl Into<Vec<f64>>) -> Self {
+        Self {
+            tspan,
+            u0: u0.into(),
+            y0: Vec::new(),
+            dydt: None,
+            stop: None,
+            times: None,
+        }
+    }
+
+    /// Set the initial values of the environment variables (default: none). They are constant, unless
+    /// their derivatives are given by [`dydt`](Self::dydt).
+    #[must_use]
+    pub fn y0(mut self, y0: impl Into<Vec<f64>>) -> Self {
+        self.y0 = y0.into();
+        self
+    }
+
+    /// Set the derivatives of the environment variables with a closure `f(t, u, y, dydt)`, which writes
+    /// the results to `dydt`.
+    #[must_use]
+    pub fn dydt(self, f: impl Fn(f64, &[f64], &[f64], &mut [f64]) + 'static) -> Self {
+        self.dydt_from_function(Closure(f))
+    }
+
+    /// Set the derivatives of the environment variables with any [`EnvironmentFunction`].
+    #[must_use]
+    pub fn dydt_from_function(mut self, f: impl EnvironmentFunction + 'static) -> Self {
+        self.dydt = Some(Box::new(f));
+        self
+    }
+
+    /// Stop before the final time if a closure `f(t, u, y)` changes sign. The time when it happens is the
+    /// last one of the solution.
+    ///
+    /// The sign is checked after each step. If it changes twice in one step, this is not noticed.
+    #[must_use]
+    pub fn stop_when(self, f: impl Fn(f64, &[f64], &[f64]) -> f64 + 'static) -> Self {
+        self.stop_when_function(Closure(f))
+    }
+
+    /// Stop before the final time if any [`StopFunction`] changes sign.
+    #[must_use]
+    pub fn stop_when_function(mut self, f: impl StopFunction + 'static) -> Self {
+        self.stop = Some(Box::new(f));
+        self
+    }
+
+    /// Set the times for which the solution is stored, in increasing order (default: the initial time
+    /// and all steps of the solver).
+    #[must_use]
+    pub fn times(mut self, times: impl Into<Vec<f64>>) -> Self {
+        self.times = Some(times.into());
+        self
+    }
+
+    fn check(&self, ncells: usize) -> Result<()> {
+        let (start, end) = self.tspan;
+        if !(start.is_finite() && (end - start).is_finite() && start < end) {
+            return Err(Error::invalid(
+                "tspan",
+                format!("the times must be finite and increasing, not {start} and {end}"),
+            ));
+        }
+        check_len("u0", &self.u0, ncells)?;
+        check_finite("u0", &self.u0)?;
+        check_finite("y0", &self.y0)?;
+        if self.dydt.is_some() && self.y0.is_empty() {
+            return Err(Error::invalid("dydt", "it requires initial values, y0"));
+        }
+        if let Some(times) = &self.times {
+            check_finite("times", times)?;
+            let inside = times.iter().all(|t| start <= *t && *t <= end);
+            if !inside || times.windows(2).any(|t| t[0] >= t[1]) {
+                return Err(Error::invalid(
+                    "times",
+                    "they must be strictly increasing, and between the initial and the final time",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Problem")
+            .field("tspan", &self.tspan)
+            .field("y0", &self.y0)
+            .field("dydt", &self.dydt.is_some())
+            .field("stop", &self.stop.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Method for the integration in time. Both choose their steps according to the tolerances.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Method {
+    /// Implicit method of variable order (backward differentiation formulas). It is suitable for all
+    /// problems, including stiff ones, where some cells change much faster than the whole distribution.
+    /// This is common for growth on grids with very small cells, for example logarithmic grids, and for
+    /// very fast breakage of the largest particles.
+    #[default]
+    Bdf,
+    /// Explicit Runge-Kutta method of order 5 (Tsitouras). If the problem is not stiff, it is 2 to 15
+    /// times faster; this is usual for aggregation, and for growth on grids with equal cells. For stiff
+    /// problems it needs very many steps.
+    Tsit45,
+}
+
+/// Options of the integration for [`Pbe1::solve`].
+///
+/// # Examples
+///
+/// ```
+/// use pbelib::{Method, Options};
+///
+/// let options = Options::default().method(Method::Tsit45).rtol(1e-8);
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    method: Method,
+    rtol: f64,
+    atol_u: Option<f64>,
+    atol_y: Option<Vec<f64>>,
+    max_steps: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            method: Method::default(),
+            rtol: 1e-6,
+            atol_u: None,
+            atol_y: None,
+            max_steps: 100_000,
+        }
+    }
+}
+
+impl Options {
+    /// Set the method (default: [`Method::Bdf`]).
+    #[must_use]
+    pub fn method(mut self, method: Method) -> Self {
+        self.method = method;
+        self
+    }
+
+    /// Set the relative tolerance, for `u` and `y` (default: 1e-6).
+    #[must_use]
+    pub fn rtol(mut self, rtol: f64) -> Self {
+        self.rtol = rtol;
+        self
+    }
+
+    /// Set the absolute tolerance for `u`, in the units of the number density.
+    ///
+    /// By default, there is a different value for each cell. It is the density for which the number of
+    /// particles in the cell, and the moments of order 1, 2 and 3, are a fraction `rtol/1000` of the
+    /// initial total. If there are no particles at the initial time, their rates of formation are used
+    /// instead.
+    #[must_use]
+    pub fn atol_u(mut self, atol: f64) -> Self {
+        self.atol_u = Some(atol);
+        self
+    }
+
+    /// Set the absolute tolerance for each element of `y`, in its units.
+    ///
+    /// The default is a fraction `rtol/1000` of the initial value. If that is 0, the change with the
+    /// initial derivative is used instead, or 1 if that is 0 too.
+    #[must_use]
+    pub fn atol_y(mut self, atol: impl Into<Vec<f64>>) -> Self {
+        self.atol_y = Some(atol.into());
+        self
+    }
+
+    /// Set the maximum number of steps (default: 100 000). More are an error.
+    #[must_use]
+    pub fn max_steps(mut self, steps: usize) -> Self {
+        self.max_steps = steps;
+        self
+    }
+
+    fn check(&self, ny: usize) -> Result<()> {
+        if !(self.rtol >= 1e-14 && self.rtol < 1.0) {
+            return Err(Error::invalid("rtol", "it must be between 1e-14 and 1"));
+        }
+        let valid = |atol: &f64| atol.is_finite() && *atol > 0.0;
+        if !self.atol_u.iter().all(valid) {
+            return Err(Error::invalid("atol_u", "it must be finite and positive"));
+        }
+        if let Some(atol) = &self.atol_y {
+            check_len("atol_y", atol, ny)?;
+            if !atol.iter().all(valid) {
+                return Err(Error::invalid("atol_y", "it must be finite and positive"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Why the integration ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    /// The final time was reached.
+    Completed,
+    /// The function of [`Problem::stop_when`] changed sign.
+    Condition,
+}
+
+/// Work done by the solver.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Statistics {
+    /// Number of steps.
+    pub steps: usize,
+    /// Number of evaluations of the right-hand side, including those for finite differences.
+    pub rhs_evaluations: usize,
+    /// Number of evaluations of the Jacobian.
+    pub jacobian_evaluations: usize,
+}
+
+/// Solution of a [`Problem`], for several times.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solution {
+    grid: Grid1,
+    times: Vec<f64>,
+    u: Vec<f64>,
+    y: Vec<f64>,
+    losses: Vec<Losses>,
+    stop: StopReason,
+    statistics: Statistics,
+}
+
+impl Solution {
+    /// Number of times.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.times.len()
+    }
+
+    /// Whether there are no times.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.times.is_empty()
+    }
+
+    /// Times for which the solution is stored. If the integration was stopped by a condition, the last
+    /// one is the time when that happened.
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
+    /// Cell averages of the number density for the time with index `i`.
+    ///
+    /// # Panics
+    ///
+    /// If `i` is not less than [`len`](Self::len), as for slices.
+    #[must_use]
+    pub fn u(&self, i: usize) -> &[f64] {
+        let n = self.grid.ncells();
+        &self.u[i * n..(i + 1) * n]
+    }
+
+    /// Environment variables for the time with index `i`.
+    ///
+    /// # Panics
+    ///
+    /// If `i` is not less than [`len`](Self::len), as for slices.
+    #[must_use]
+    pub fn y(&self, i: usize) -> &[f64] {
+        let n = self.y.len() / self.len();
+        &self.y[i * n..(i + 1) * n]
+    }
+
+    /// What has left the domain of the grid since the initial time, for each time.
+    #[must_use]
+    pub fn losses(&self) -> &[Losses] {
+        &self.losses
+    }
+
+    /// Moment of the number density for each time, see [`Grid1::moment`].
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`Grid1::moment`].
+    pub fn moments(&self, order: f64) -> Result<Vec<f64>> {
+        (0..self.len())
+            .map(|i| self.grid.moment(self.u(i), order))
+            .collect()
+    }
+
+    /// Why the integration ended.
+    #[must_use]
+    pub fn stop_reason(&self) -> StopReason {
+        self.stop
+    }
+
+    /// Work done by the solver.
+    #[must_use]
+    pub fn statistics(&self) -> Statistics {
+        self.statistics
+    }
+
+    fn push(&mut self, t: f64, state: &[f64], y0: &[f64]) {
+        let n = self.grid.ncells();
+        let (u, rest) = state.split_at(n);
+        let (y, losses) = rest.split_at(rest.len() - Losses::LEN);
+        self.times.push(t);
+        self.u.extend(u);
+        self.y.extend(if y.is_empty() { y0 } else { y });
+        self.losses.push(Losses::from_slice(losses));
+    }
+}
+
+/// The equations in the form of the solver.
+///
+/// The state has `u`, `y` if it is not constant, and the losses. The time goes from 0 to 1, because the
+/// solver has absolute limits for the steps, which would depend on the unit of time.
+struct System<'a> {
+    pbe: &'a mut Pbe1,
+    problem: &'a Problem,
+    ncells: usize,
+    /// Number of environment variables that are not constant.
+    ny: usize,
+    /// Typical values of `u` and `y`.
+    typical: Vec<f64>,
+    jacobian: Vec<f64>,
+    /// Time and state for which the Jacobian is valid.
+    jacobian_at: Option<(f64, Vec<f64>)>,
+    statistics: Statistics,
+}
+
+impl<'a> System<'a> {
+    fn new(pbe: &'a mut Pbe1, problem: &'a Problem) -> Result<Self> {
+        let ncells = pbe.grid().ncells();
+        problem.check(ncells)?;
+        let ny = problem.dydt.as_ref().map_or(0, |_| problem.y0.len());
+        let mut system = Self {
+            pbe,
+            problem,
+            ncells,
+            ny,
+            typical: Vec::new(),
+            jacobian: Vec::new(),
+            jacobian_at: None,
+            statistics: Statistics::default(),
+        };
+        // This also finds errors in the functions of the user before the integration begins
+        let state = system.initial_state();
+        let mut rates = vec![0.0; state.len()];
+        system.rhs(0.0, &state, &mut rates)?;
+        system.stop(0.0, &state)?;
+        system.typical = system.typical_values(&rates);
+        Ok(system)
+    }
+
+    fn len(&self) -> usize {
+        self.ncells + self.ny + Losses::LEN
+    }
+
+    fn initial_state(&self) -> Vec<f64> {
+        let mut state = self.problem.u0.clone();
+        state.extend(&self.problem.y0[..self.ny]);
+        state.resize(self.len(), 0.0);
+        state
+    }
+
+    fn time(&self, s: f64) -> f64 {
+        let (start, end) = self.problem.tspan;
+        if s >= 1.0 {
+            end
+        } else {
+            start + s * (end - start)
+        }
+    }
+
+    /// The variables `u` and `y` of a state.
+    fn split<'b>(&'b self, state: &'b [f64]) -> (&'b [f64], &'b [f64]) {
+        let (u, rest) = state.split_at(self.ncells);
+        if self.ny > 0 {
+            (u, &rest[..self.ny])
+        } else {
+            (u, &self.problem.y0)
+        }
+    }
+
+    fn rhs(&mut self, s: f64, state: &[f64], out: &mut [f64]) -> Result<()> {
+        self.statistics.rhs_evaluations += 1;
+        let t = self.time(s);
+        let (dudt, rest) = out.split_at_mut(self.ncells);
+        let (dydt, losses) = rest.split_at_mut(self.ny);
+        // Not `split`, because that borrows `self`
+        let (u, rest) = state.split_at(self.ncells);
+        let y = if self.ny > 0 {
+            &rest[..self.ny]
+        } else {
+            &self.problem.y0
+        };
+        let rates = self.pbe.evaluate(t, u, y, dudt)?;
+        losses.copy_from_slice(&rates.to_array());
+        self.dydt(t, u, y, dydt)?;
+        let span = self.problem.tspan.1 - self.problem.tspan.0;
+        for rate in out {
+            *rate *= span;
+        }
+        Ok(())
+    }
+
+    fn dydt(&self, t: f64, u: &[f64], y: &[f64], out: &mut [f64]) -> Result<()> {
+        if let Some(function) = &self.problem.dydt {
+            function.evaluate(t, u, y, out)?;
+            check_finite("dydt", out)?;
+        }
+        Ok(())
+    }
+
+    /// Function that changes sign if the integration has to stop.
+    fn stop(&self, s: f64, state: &[f64]) -> Result<f64> {
+        let Some(function) = &self.problem.stop else {
+            return Ok(1.0);
+        };
+        let (u, y) = self.split(state);
+        let value = function.evaluate(self.time(s), u, y)?;
+        check_finite("stop condition", &[value])?;
+        Ok(value)
+    }
+
+    /// Typical values of `u` and `y`, given the initial derivatives. They are positive.
+    fn typical_values(&self, rates: &[f64]) -> Vec<f64> {
+        let grid = self.pbe.grid();
+        let moments = |u: &[f64]| {
+            [0, 1, 2, 3].map(|k| {
+                let cells = u.iter().zip(grid.widths()).zip(grid.centers());
+                cells
+                    .map(|((u, width), x)| u.abs() * width * x.abs().powi(k))
+                    .sum::<f64>()
+            })
+        };
+        let mut totals = moments(&self.problem.u0);
+        if totals[0] <= 0.0 {
+            totals = moments(&rates[..self.ncells]);
+        }
+        let u = grid.widths().iter().zip(grid.centers()).map(|(width, x)| {
+            let densities = (0..).zip(totals).map(|(k, total)| {
+                // The moment of a cell at 0 is always small
+                total / (width * x.abs().powi(k))
+            });
+            densities.filter(|u| *u > 0.0).fold(f64::INFINITY, f64::min)
+        });
+        let first = |values: [f64; 3]| values.into_iter().find(|v| *v > 0.0).unwrap_or(1.0);
+        let y = (0..self.ny)
+            .map(|i| first([self.problem.y0[i].abs(), rates[self.ncells + i].abs(), 1.0]));
+        u.chain(y).collect()
+    }
+
+    /// Absolute tolerance of each element of the state.
+    fn atol(&self, options: &Options) -> Result<Vec<f64>> {
+        let factor = DEFAULT_ATOL * options.rtol;
+        let (u, y) = self.typical.split_at(self.ncells);
+        let mut atol: Vec<f64> = match options.atol_u {
+            Some(atol) => vec![atol; self.ncells],
+            None if u.iter().all(|u| u.is_finite()) => u.iter().map(|u| factor * u).collect(),
+            None => {
+                return Err(Error::invalid(
+                    "atol_u",
+                    "it must be given, because no particles exist or are formed at the initial time",
+                ));
+            }
+        };
+        match &options.atol_y {
+            Some(values) => atol.extend(&values[..self.ny]),
+            None => atol.extend(y.iter().map(|y| factor * y)),
+        }
+        // The losses do not affect the steps
+        atol.resize(self.len(), f64::MAX.sqrt());
+        Ok(atol)
+    }
+
+    /// Product of the Jacobian and `v`.
+    fn jacobian_product(
+        &mut self,
+        s: f64,
+        state: &[f64],
+        v: &[f64],
+        out: &mut [f64],
+    ) -> Result<()> {
+        #[allow(clippy::float_cmp)] // It is only valid for the same values
+        let valid = self
+            .jacobian_at
+            .as_ref()
+            .is_some_and(|(last_s, last)| *last_s == s && last == state);
+        if !valid {
+            self.jacobian_at = None;
+            self.update_jacobian(s, state)?;
+            self.jacobian_at = Some((s, state.to_vec()));
+        }
+        // The solver asks for one column at a time
+        out.fill(0.0);
+        for (j, v) in v.iter().enumerate().filter(|(_, v)| **v != 0.0) {
+            let column = self.jacobian[j..].iter().step_by(state.len());
+            for (out, value) in out.iter_mut().zip(column) {
+                *out += v * value;
+            }
+        }
+        Ok(())
+    }
+
+    fn update_jacobian(&mut self, s: f64, state: &[f64]) -> Result<()> {
+        self.statistics.jacobian_evaluations += 1;
+        let n = state.len();
+        let ncells = self.ncells;
+        let mut jacobian = std::mem::take(&mut self.jacobian);
+        jacobian.resize(n * n, 0.0);
+        let mut out = Jacobian::zeros(&mut jacobian, n, Some(ncells + self.ny));
+
+        let (t, span) = (self.time(s), self.problem.tspan.1 - self.problem.tspan.0);
+
+        // The environment depends on functions of the user, so finite differences are needed. They are
+        // first, so that the terms keep their results for the original y
+        if self.ny > 0 {
+            // Exact difference of two arguments
+            let steps: Vec<f64> = state
+                .iter()
+                .zip(&self.typical)
+                .map(|(x, typical)| (x + DIFFERENCE * x.abs().max(*typical)) - x)
+                .collect();
+            let (mut base, mut rates) = (vec![0.0; n], vec![0.0; n]);
+            let mut shifted = state.to_vec();
+            self.rhs(s, state, &mut base)?;
+            for j in ncells..ncells + self.ny {
+                shifted[j] = state[j] + steps[j];
+                self.rhs(s, &shifted, &mut rates)?;
+                shifted[j] = state[j];
+                for i in 0..n {
+                    out.add(i, j, (rates[i] - base[i]) / (span * steps[j]));
+                }
+            }
+            let mut dydt = vec![0.0; self.ny];
+            for j in 0..ncells {
+                shifted[j] = state[j] + steps[j];
+                let (u, y) = self.split(&shifted);
+                self.dydt(t, u, y, &mut dydt)?;
+                shifted[j] = state[j];
+                for (i, rate) in dydt.iter().enumerate() {
+                    let difference = rate - base[ncells + i] / span;
+                    out.add(ncells + i, j, difference / steps[j]);
+                }
+            }
+        }
+
+        let (u, rest) = state.split_at(ncells);
+        let y = if self.ny > 0 {
+            &rest[..self.ny]
+        } else {
+            &self.problem.y0
+        };
+        self.pbe.add_jacobian(t, u, y, &mut out)?;
+        for value in &mut jacobian {
+            *value *= span;
+        }
+        self.jacobian = jacobian;
+        Ok(())
+    }
+}
+
+/// The solver cannot receive errors from the equations. The first one is stored here, and all results
+/// after it are NaN.
+struct Guard<'a> {
+    system: RefCell<System<'a>>,
+    error: RefCell<Option<Error>>,
+    /// Last time that was reached.
+    time: Cell<f64>,
+}
+
+impl<'a> Guard<'a> {
+    fn call(&self, out: &mut [f64], f: impl FnOnce(&mut System<'a>, &mut [f64]) -> Result<()>) {
+        if self.error.borrow().is_none() {
+            match f(&mut self.system.borrow_mut(), out) {
+                Ok(()) => return,
+                Err(error) => *self.error.borrow_mut() = Some(error),
+            }
+        }
+        out.fill(f64::NAN);
+    }
+
+    /// Result of the solver, with the error that caused it.
+    fn check<T>(&self, result: Result<T, DiffsolError>) -> Result<T> {
+        if let Some(error) = self.error.borrow_mut().take() {
+            return Err(error);
+        }
+        // The messages of the solver have the normalized time
+        result.map_err(|error| {
+            self.failure(match error {
+                DiffsolError::OdeSolverError(OdeSolverError::StepSizeTooSmall { .. }) => {
+                    "the steps became too small; the solution may become infinite".into()
+                }
+                DiffsolError::OdeSolverError(OdeSolverError::TooManyErrorTestFailures {
+                    ..
+                }) => "the tolerances cannot be met".into(),
+                DiffsolError::OdeSolverError(OdeSolverError::TooManyNonlinearSolverFailures {
+                    ..
+                }) => "the equations of the implicit method cannot be solved".into(),
+                error => error.to_string(),
+            })
+        })
+    }
+
+    fn failure(&self, reason: String) -> Error {
+        let t = self.system.borrow().time(self.time.get());
+        Error::Integration { t, reason }
+    }
+}
+
+impl Pbe1 {
+    /// Integrate the equation in time.
+    ///
+    /// # Errors
+    ///
+    /// If the problem or the options are not valid, if a term cannot be computed, for example because a
+    /// function of the user fails, or if the solver cannot continue ([`Error::Integration`]).
+    ///
+    /// # Examples
+    ///
+    /// Breakage until there are 3 times as many particles:
+    ///
+    /// ```
+    /// use pbelib::terms::{Breakage, Daughters};
+    /// use pbelib::{Grid1, Options, Pbe1, Problem, StopReason};
+    ///
+    /// let grid = Grid1::logarithmic(1e-4, 50.0, 100)?;
+    /// let u0 = grid.cell_averages(|x| (-x).exp())?;
+    /// let mut pbe = Pbe1::builder(grid.clone())
+    ///     .breakage(Breakage::new(|x, _t, _y| x, Daughters::uniform()))
+    ///     .build()?;
+    ///
+    /// let problem = Problem::new((0.0, 100.0), u0)
+    ///     .stop_when(move |_t, u, _y| grid.moment(u, 0.0).unwrap() - 3.0);
+    /// let solution = pbe.solve(&problem, &Options::default())?;
+    /// assert_eq!(solution.stop_reason(), StopReason::Condition);
+    /// assert!((solution.times().last().unwrap() - 2.0).abs() < 0.02);
+    /// # Ok::<(), pbelib::Error>(())
+    /// ```
+    pub fn solve(&mut self, problem: &Problem, options: &Options) -> Result<Solution> {
+        options.check(problem.y0.len())?;
+        let grid = self.grid().clone();
+        let mut system = System::new(self, problem)?;
+        let atol = system.atol(options)?;
+        for typical in system.typical.iter_mut().filter(|v| v.is_infinite()) {
+            *typical = options.atol_u.unwrap_or(1.0) / (DEFAULT_ATOL * options.rtol);
+        }
+        let state = system.initial_state();
+        let guard = Guard {
+            system: RefCell::new(system),
+            error: RefCell::new(None),
+            time: Cell::new(0.0),
+        };
+
+        let equations = OdeBuilder::<NalgebraMat<f64>>::new()
+            .rtol(options.rtol)
+            .atol(atol)
+            .rhs_implicit(
+                |x: &[f64], _: &[f64], s, out: &mut [f64]| {
+                    guard.call(out, |system, out| system.rhs(s, x, out));
+                },
+                |x: &[f64], _: &[f64], s, v: &[f64], out: &mut [f64]| {
+                    guard.call(out, |system, out| system.jacobian_product(s, x, v, out));
+                },
+            )
+            .init(
+                |_: &[f64], _, out: &mut [f64]| out.copy_from_slice(&state),
+                state.len(),
+            )
+            .root(
+                |x: &[f64], _: &[f64], s, out: &mut [f64]| {
+                    guard.call(out, |system, out| {
+                        out[0] = system.stop(s, x)?;
+                        Ok(())
+                    });
+                },
+                1,
+            )
+            .build();
+        let mut equations = guard.check(equations)?;
+        // `integrate` counts the steps
+        equations.ode_options.max_number_timesteps = usize::MAX;
+        let solution = Solution {
+            grid,
+            times: Vec::new(),
+            u: Vec::new(),
+            y: Vec::new(),
+            losses: Vec::new(),
+            stop: StopReason::Completed,
+            statistics: Statistics::default(),
+        };
+        match options.method {
+            Method::Bdf => {
+                let solver = guard.check(equations.bdf::<NalgebraLU<f64>>())?;
+                integrate(solver, &guard, solution, problem, options, &state)
+            }
+            Method::Tsit45 => {
+                let solver = guard.check(equations.tsit45())?;
+                integrate(solver, &guard, solution, problem, options, &state)
+            }
+        }
+    }
+}
+
+fn integrate<'a, E, S>(
+    mut solver: S,
+    guard: &Guard,
+    mut solution: Solution,
+    problem: &Problem,
+    options: &Options,
+    state: &[f64],
+) -> Result<Solution>
+where
+    E: OdeEquations<T = f64, V = NalgebraVec<f64>> + 'a,
+    S: OdeSolverMethod<'a, E>,
+{
+    let (start, end) = problem.tspan;
+    let normalized = |t: f64| (t - start) / (end - start);
+    let mut times = problem.times.iter().flatten().copied().peekable();
+    if problem.times.is_none() || times.next_if(|t| *t <= start).is_some() {
+        solution.push(start, state, &problem.y0);
+    }
+
+    guard.check(solver.set_stop_time(1.0))?;
+    let mut steps = 0;
+    loop {
+        if steps == options.max_steps {
+            return Err(guard.failure(format!(
+                "the maximum number of steps, {steps}, was reached; the problem may be stiff"
+            )));
+        }
+        let reason = guard.check(solver.step())?;
+        steps += 1;
+
+        let condition = matches!(reason, OdeSolverStopReason::RootFound(..));
+        let completed = matches!(reason, OdeSolverStopReason::TstopReached);
+        let reached = match reason {
+            OdeSolverStopReason::RootFound(s, _) => s,
+            OdeSolverStopReason::TstopReached => 1.0,
+            OdeSolverStopReason::InternalTimestep => solver.state().t,
+        };
+        guard.time.set(reached);
+        let time = guard.system.borrow().time(reached);
+        let store = |solution: &mut Solution, t: f64, s: f64| -> Result<()> {
+            let state = guard.check(solver.interpolate(s))?;
+            solution.push(t, state.batch_as_slice(0), &problem.y0);
+            Ok(())
+        };
+        while let Some(t) = times.next_if(|t| completed || *t <= time) {
+            store(&mut solution, t, normalized(t).min(reached))?;
+        }
+        if (problem.times.is_none() || condition) && solution.times.last() != Some(&time) {
+            store(&mut solution, time, reached)?;
+        }
+        if condition || completed {
+            if condition {
+                solution.stop = StopReason::Condition;
+            }
+            solution.statistics = guard.system.borrow().statistics;
+            solution.statistics.steps = steps;
+            return Ok(solution);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernels;
+    use crate::terms::{Aggregation, Breakage, Daughters, Flow, FlowState, Growth};
+
+    /// The Jacobian of the state, with the environment and the losses, against central differences.
+    #[test]
+    fn jacobian() {
+        let n = 8;
+        let grid = Grid1::logarithmic(0.5, 5.0, n).unwrap();
+        let mut pbe = Pbe1::builder(grid)
+            .aggregation(Aggregation::from_kernel(kernels::sum(0.2)))
+            .breakage(Breakage::new(|x, _, y| x * y[0], Daughters::uniform()))
+            .growth(Growth::new(|x, _, y| y[1] * (2.0 - x)).nucleation(|_, y| y[0]))
+            .growth(Growth::new(|x, _, y| y[1] * (x - 2.0)))
+            .flow(Flow::new(|_, y| FlowState::new(y[1], 1.0, 0.5)))
+            .build()
+            .unwrap();
+        let u0: Vec<f64> = (0..n).map(|i| 1.0 + (i as f64).sin().abs()).collect();
+        let problem = Problem::new((1.0, 4.0), u0)
+            .y0([2.0, 3.0])
+            .dydt(|t, u, y, dydt| {
+                dydt[0] = t * u[1] * y[0];
+                dydt[1] = u.iter().sum::<f64>() * y[1] * y[0];
+            });
+        let mut system = System::new(&mut pbe, &problem).unwrap();
+        let state = system.initial_state();
+        let len = state.len();
+        assert_eq!(len, n + 2 + 3);
+        let s = 0.3;
+        for j in 0..len {
+            let step = 1e-5;
+            let mut shifted = |sign: f64| {
+                let mut state = state.clone();
+                state[j] += sign * step;
+                let mut rates = vec![0.0; len];
+                system.rhs(s, &state, &mut rates).unwrap();
+                rates
+            };
+            let (after, before) = (shifted(1.0), shifted(-1.0));
+            let mut unit = vec![0.0; len];
+            unit[j] = 1.0;
+            let mut column = vec![0.0; len];
+            system
+                .jacobian_product(s, &state, &unit, &mut column)
+                .unwrap();
+            for i in 0..len {
+                let expected = (after[i] - before[i]) / (2.0 * step);
+                assert!(
+                    (column[i] - expected).abs() < 1e-4 * (1.0 + expected.abs()),
+                    "{i}, {j}: {} != {expected}",
+                    column[i]
+                );
+            }
+        }
+        assert_eq!(system.statistics.jacobian_evaluations, 1);
+    }
+}

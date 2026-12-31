@@ -2,9 +2,9 @@
 
 use std::fmt;
 
-use super::{Jacobian, OutOfDomain, Pivots, Rates, Target, Validity};
+use super::{Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity};
 use crate::error::{Error, Result, check_finite, check_len};
-use crate::function::{PairFunction, Pointwise, RateFunction};
+use crate::function::{Invariant, PairFunction, Pointwise, RateFunction};
 use crate::grid::Grid1;
 use crate::quadrature::GaussLegendre;
 
@@ -103,7 +103,8 @@ impl Breakage {
     /// # Errors
     ///
     /// If the grid has negative values, if the moment is not finite and positive, or if the
-    /// [`Daughters`] are not valid.
+    /// [`Daughters`] are not valid. The latter can only be checked here if they do not depend on `t` or
+    /// `y`, see [`Daughters::invariant`].
     pub fn on(self, grid: &Grid1) -> Result<BreakageTerm> {
         BreakageTerm::new(self, grid)
     }
@@ -121,8 +122,9 @@ impl fmt::Debug for Breakage {
 
 /// Fragments formed when a particle breaks.
 ///
-/// Except for [`new`](Self::new) and [`from_function`](Self::from_function), the fragments are defined
-/// by the fraction `z` of the volume of the original particle that they contain. Here, volume means
+/// The functions of [`invariant`](Self::invariant), [`new`](Self::new) and
+/// [`from_function`](Self::from_function) depend on the internal coordinate. Otherwise, the fragments are
+/// defined by the fraction `z` of the volume of the original particle that they contain. Here, volume means
 /// the conserved quantity `x^m`, for example `z = (x/x')^3` if `x` is a diameter. These definitions are
 /// the same for any internal coordinate.
 ///
@@ -145,13 +147,25 @@ enum Kind {
 }
 
 impl Daughters {
-    /// Continuous distribution given by a closure `d(x, x', t, y)`, the number density of the fragments
-    /// `x` of a particle `x'`. It is only evaluated for `0 < x < x'`.
+    /// Continuous distribution given by a closure `d(x, x')`, the number density of the fragments `x` of
+    /// a particle `x'`. It is only evaluated for `0 < x < x'`, and only once.
     ///
     /// The fragments must have the volume of the original particle: `∫(0,x') x^m d(x, x') dx = x'^m`.
     /// Differences up to 5%, due to the numerical integration, are corrected. Larger ones are an error,
     /// which means that the distribution is wrong or too narrow. Use [`discrete`](Self::discrete) for
     /// very narrow distributions.
+    ///
+    /// This is checked when the term is prepared for a grid, if the breakage frequency is
+    /// [`Invariant`] too. Otherwise, it is checked when the rates are computed, because the fragments of
+    /// particles with frequency 0 are not checked.
+    #[must_use]
+    pub fn invariant(distribution: impl Fn(f64, f64) -> f64 + Send + Sync + 'static) -> Self {
+        Self::from_function(Invariant(distribution))
+    }
+
+    /// Continuous distribution given by a closure `d(x, x', t, y)`, with the conditions of
+    /// [`invariant`](Self::invariant). They are checked when the rates are computed, for each `t` and
+    /// `y`. If the distribution does not depend on `t` or `y`, `invariant` is faster.
     #[must_use]
     pub fn new(
         distribution: impl Fn(f64, f64, f64, &[f64]) -> f64 + Send + Sync + 'static,
@@ -160,7 +174,7 @@ impl Daughters {
     }
 
     /// Continuous distribution given by any [`PairFunction`], with the conditions of
-    /// [`new`](Self::new).
+    /// [`invariant`](Self::invariant).
     #[must_use]
     pub fn from_function(distribution: impl PairFunction + 'static) -> Self {
         Self(Kind::Function(Box::new(distribution)))
@@ -168,7 +182,7 @@ impl Daughters {
 
     /// Continuous distribution given by the number density `f(z)` of the volume fractions `z`, between
     /// 0 and 1. The fragments must have the volume of the original particle: `∫(0,1) z f(z) dz = 1`,
-    /// with the tolerance of [`new`](Self::new).
+    /// with the tolerance of [`invariant`](Self::invariant).
     #[must_use]
     pub fn self_similar(distribution: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Self {
         Self(Kind::SelfSimilar(Box::new(distribution)))
@@ -275,7 +289,11 @@ impl BreakageTerm {
                 None
             }
         };
-        Ok(Self {
+        let invariant = definition.frequency.is_invariant()
+            && distribution
+                .as_ref()
+                .is_none_or(|d| d.function.is_invariant());
+        let mut term = Self {
             validity: Validity::new(definition.frequency.is_invariant()),
             frequency: definition.frequency,
             centers: grid.centers().to_vec(),
@@ -285,7 +303,13 @@ impl BreakageTerm {
             fragments,
             birth: vec![0.0; n],
             death: vec![0.0; n],
-        })
+        };
+        if invariant {
+            // All errors can be found now. Both functions are needed, because the fragments of particles
+            // that do not break are not checked
+            term.update(0.0, &[])?;
+        }
+        Ok(term)
     }
 
     /// Compute the rates of birth and death.
@@ -338,6 +362,8 @@ impl BreakageTerm {
                 continue;
             }
             out.add(k, k, -frequency);
+            let loss = self.fragments.losses[k] * frequency * self.widths[k];
+            out.add_loss(LOSS_MOMENT, k, loss);
             for (i, number) in self.fragments.row(k).iter().enumerate() {
                 out.add(i, k, number * frequency * self.widths[k] / self.widths[i]);
             }

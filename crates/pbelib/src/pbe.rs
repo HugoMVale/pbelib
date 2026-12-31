@@ -4,7 +4,7 @@ use crate::error::{Error, Result, check_len};
 use crate::grid::Grid1;
 use crate::terms::{
     Aggregation, AggregationTerm, Breakage, BreakageTerm, Flow, FlowTerm, Growth, GrowthTerm,
-    Jacobian, Source, SourceTerm,
+    Jacobian, Losses, Source, SourceTerm,
 };
 
 /// Population balance equation with one internal coordinate.
@@ -16,8 +16,12 @@ use crate::terms::{
 /// The state `u` has the averages of the number density over each cell of the grid. All terms can depend
 /// on the time `t` and on a vector `y` of environment variables, such as concentrations.
 ///
-/// The right-hand side is given by [`rhs`](Self::rhs), and its derivatives by
-/// [`jacobian`](Self::jacobian), for use with any ODE or nonlinear solver.
+/// There are two ways to use it:
+///
+/// - **Embedded**: [`rhs`](Self::rhs) gives the right-hand side, and [`jacobian`](Self::jacobian) its
+///   derivatives, for use with any ODE or nonlinear solver.
+/// - **Standalone**: [`solve`](Self::solve) integrates the equation. This requires the feature `solver`,
+///   which is enabled by default.
 ///
 /// # Examples
 ///
@@ -87,6 +91,29 @@ impl Pbe1 {
     /// If the length of `u` or `dudt` is not the number of cells, or if a term cannot be computed, for
     /// example because a function of the user fails. Then `dudt` has no valid values.
     pub fn rhs(&mut self, t: f64, u: &[f64], y: &[f64], dudt: &mut [f64]) -> Result<()> {
+        self.evaluate(t, u, y, dudt).map(|_| ())
+    }
+
+    /// Compute the rates at which particles leave the domain of the grid.
+    ///
+    /// The arguments and errors are those of [`rhs`](Self::rhs).
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`rhs`](Self::rhs).
+    pub fn losses(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<Losses> {
+        self.evaluate(t, u, y, &mut vec![0.0; self.grid.ncells()])
+    }
+
+    /// Compute the right-hand side, and the rates of loss.
+    pub(crate) fn evaluate(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        dudt: &mut [f64],
+    ) -> Result<Losses> {
+        let mut losses = Losses::default();
         check_len("u", u, self.grid.ncells())?;
         check_len("dudt", dudt, self.grid.ncells())?;
         dudt.fill(0.0);
@@ -94,14 +121,19 @@ impl Pbe1 {
             let rates = term.rates(t, u, y)?;
             add(dudt, rates.birth, 1.0);
             add(dudt, rates.death, -1.0);
+            losses.moment += rates.loss;
         }
         for term in &mut self.breakage {
             let rates = term.rates(t, u, y)?;
             add(dudt, rates.birth, 1.0);
             add(dudt, rates.death, -1.0);
+            losses.moment += rates.loss;
         }
         for term in &mut self.growth {
             add(dudt, term.rates(t, u, y)?.net, 1.0);
+            let growth = term.losses();
+            losses.lower += growth.lower;
+            losses.upper += growth.upper;
         }
         for term in &mut self.source {
             add(dudt, term.rate(t, y)?, 1.0);
@@ -109,7 +141,7 @@ impl Pbe1 {
         if let Some(term) = &mut self.flow {
             add(dudt, term.rate(t, u, y)?, 1.0);
         }
-        Ok(())
+        Ok(losses)
     }
 
     /// Compute the Jacobian matrix of the right-hand side with respect to `u`.
@@ -131,18 +163,28 @@ impl Pbe1 {
         let n = self.grid.ncells();
         check_len("u", u, n)?;
         check_len("out", out, n * n)?;
-        let mut out = Jacobian::zeros(out, n);
+        self.add_jacobian(t, u, y, &mut Jacobian::zeros(out, n, None))
+    }
+
+    /// Add the derivatives of the right-hand side, and of the losses if they are needed.
+    pub(crate) fn add_jacobian(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        out: &mut Jacobian,
+    ) -> Result<()> {
         for term in &mut self.aggregation {
-            term.add_jacobian(t, u, y, &mut out)?;
+            term.add_jacobian(t, u, y, out)?;
         }
         for term in &mut self.breakage {
-            term.add_jacobian(t, y, &mut out)?;
+            term.add_jacobian(t, y, out)?;
         }
         for term in &mut self.growth {
-            term.add_jacobian(t, u, y, &mut out)?;
+            term.add_jacobian(t, u, y, out)?;
         }
         if let Some(term) = &mut self.flow {
-            term.add_jacobian(t, y, &mut out)?;
+            term.add_jacobian(t, y, out)?;
         }
         Ok(())
     }
