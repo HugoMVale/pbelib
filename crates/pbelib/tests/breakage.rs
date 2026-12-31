@@ -204,10 +204,10 @@ fn functions_are_evaluated_only_if_necessary() {
     .unwrap();
     let mut other = Breakage::new(
         |_, t, _| t,
-        Daughters::from_function(Invariant(move |_: f64, xp: f64| {
+        Daughters::invariant(move |_, xp| {
             invariant_counter.fetch_add(1, Ordering::Relaxed);
             2.0 / xp
-        })),
+        }),
     )
     .on(&grid)
     .unwrap();
@@ -285,4 +285,20 @@ fn wrong_distributions() {
         .on(&grid)
         .unwrap();
     assert!(term.rates(0.0, &[1.0; 5], &[]).is_err());
+}
+
+/// Functions that do not depend on `t` or `y` are checked when the term is prepared.
+#[test]
+fn invariant_functions_are_checked_early() {
+    let grid = Grid1::linear(0.0, 1.0, 5).unwrap();
+    let wrong = || Daughters::invariant(|_, xp| if xp > 0.4 { 2.0 / xp } else { 5.0 });
+    let on = |breakage: Breakage| breakage.on(&grid);
+    assert!(on(Breakage::from_function(Invariant(|_| 1.0), wrong())).is_err());
+    // The particles with wrong fragments do not break
+    let frequency = Invariant(|x: f64| f64::from(x > 0.4));
+    assert!(on(Breakage::from_function(frequency, wrong())).is_ok());
+    // It is not known yet if they break
+    let mut term = on(Breakage::new(|_, _, y| y[0], wrong())).unwrap();
+    assert!(term.rates(0.0, &[1.0; 5], &[1.0]).is_err());
+    assert!(term.rates(0.0, &[1.0; 5], &[0.0]).is_ok());
 }
