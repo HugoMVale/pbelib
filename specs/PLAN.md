@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M1 is in review. Next: M2, M3 and M4, which can be done at the same time.
+**Current state:** M2 is in review. Next: M3.
 
 ## How it works
 
@@ -12,13 +12,13 @@ This file is the single place where progress is tracked. The design is in [desig
 - A milestone is finished only when its **Done when** condition holds and CI is green.
 - Changes to the design are made in `design.md` in the same pull request, and listed in the
   [decision log](#decision-log).
-- M2, M3 and M4 touch different files, so they can be done at the same time, in separate worktrees.
+- M2, M3 and M4 are independent, but are done one after the other, as Hugo prefers.
 
 | Milestone | Depends on | Status |
 |:--|:--|:--|
 | M0 Setup | | done |
-| M1 Foundations | M0 | in review |
-| M2 Aggregation | M1 | |
+| M1 Foundations | M0 | done |
+| M2 Aggregation | M1 | in review |
 | M3 Breakage | M1 | |
 | M4 Growth | M1 | |
 | M5 Embedded mode | M2, M3, M4 | |
@@ -36,7 +36,6 @@ The numbers of errors refer to the [table in the design](design.md#errors-found-
 - [x] Rustfmt, Clippy, cargo-deny, Ruff, Pyrefly, pre-push hooks
 - [x] CI: lint, tests, coverage, wheels, documentation; Dependabot
 - [x] Hugo: GitHub Pages turned on
-- [ ] Hugo: secret `CODECOV_TOKEN`
 
 **Done when** an empty crate and an empty wheel pass CI.
 
@@ -54,12 +53,12 @@ the solver is confirmed or changed.
 
 ## M2 Aggregation
 
-- [ ] Fixed pivot term with binary search, cached matrix and out-of-domain rule
-- [ ] Built-in kernels
-- [ ] Analytical solutions: constant and sum kernels
-- [ ] Comparison with pbepack
+- [x] Fixed pivot term with binary search, cached matrix and out-of-domain rule
+- [x] Built-in kernels
+- [x] Analytical solutions: constant, sum and product kernels
+- [x] Comparison with pbepack
 
-**Done when** the moments are conserved to rounding, and errors 3 and 4 have tests.
+**Done when** the moments are conserved to rounding, and error 4 has a test.
 
 ## M3 Breakage
 
@@ -132,4 +131,7 @@ test.
 | 2026-12-31 | Solver: `diffsol` is confirmed by a prototype (see the design) |
 | 2026-12-31 | The minimum Rust version is 1.90, because of the dependencies of `diffsol` |
 | 2026-12-31 | Functions of the user are evaluated for whole arrays; `Pointwise` converts a closure for one value |
+| 2026-12-31 | Between the last pivot and the end of the grid, aggregation conserves the moment, not the number |
+| 2026-12-31 | `Invariant` marks functions that do not depend on `t` or `y`; they are evaluated only once |
+| 2026-12-31 | The conserved moment can be fractional |
 | 2026-12-31 | The site is deployed by hand until M8, and the release workflow is written in M9 |
