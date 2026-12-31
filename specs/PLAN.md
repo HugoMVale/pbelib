@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M4 is in review. Next: M5.
+**Current state:** M5 is in review. Next: M6.
 
 ## How it works
 
@@ -20,8 +20,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M1 Foundations | M0 | done |
 | M2 Aggregation | M1 | done |
 | M3 Breakage | M1 | done |
-| M4 Growth | M1 | in review |
-| M5 Embedded mode | M2, M3, M4 | |
+| M4 Growth | M1 | done |
+| M5 Embedded mode | M2, M3, M4 | in review |
 | M6 Standalone mode | M5 | |
 | M7 Python | M6 | |
 | M8 Documentation | M7 | |
@@ -79,9 +79,9 @@ the solver is confirmed or changed.
 
 ## M5 Embedded mode
 
-- [ ] Source and flow terms
-- [ ] `Pbe1`, its builder, and `rhs`
-- [ ] `jacobian`
+- [x] Source and flow terms
+- [x] `Pbe1`, its builder, and `rhs`
+- [x] `jacobian`
 
 **Done when** the sum of the terms is `rhs`, the Jacobian matches finite differences, and error 8 has a
 test.
@@ -141,3 +141,6 @@ test.
 | 2026-12-31 | WENO: next to the limits of the grid, only stencils inside the grid are used, with a limiter. HR-WENO extends the function with a constant, which gives order 1 there |
 | 2026-12-31 | Growth uses the same out-of-domain rule: particles that reach a limit leave (default) or stay in the nearest cell |
 | 2026-12-31 | Nuclei enter the first cell for any growth rate, also zero or negative |
+| 2026-12-31 | The Jacobian of growth is computed by forward automatic differentiation, not finite differences, because `u` can have very different magnitudes. No dependency is needed |
+| 2026-12-31 | One function gives the volume and all flow rates (`FlowState`); the volume can be one of the variables `y` |
+| 2026-12-31 | A `Pbe1` can have several terms of the same type, except flow. Aggregation and breakage must conserve the same moment |

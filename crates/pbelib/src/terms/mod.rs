@@ -5,14 +5,20 @@
 
 mod aggregation;
 mod breakage;
+mod flow;
 mod growth;
+mod source;
 
 pub use aggregation::{Aggregation, AggregationTerm};
 pub use breakage::{Breakage, BreakageTerm, Daughters};
+pub use flow::{Flow, FlowFunction, FlowState, FlowTerm};
 pub use growth::{Growth, GrowthRates, GrowthTerm};
+pub use source::{Source, SourceTerm};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, check_finite};
+use crate::function::RateFunction;
 use crate::grid::Grid1;
+use crate::quadrature::GaussLegendre;
 
 /// What happens to particles that are formed outside the domain of the grid, or grow out of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,6 +151,99 @@ impl Validity {
         compute()?;
         self.last = Some((t, y.to_vec()));
         Ok(())
+    }
+}
+
+/// Function of the user that is evaluated at given values of `x`, and its last results.
+struct Stored {
+    function: Box<dyn RateFunction>,
+    validity: Validity,
+    x: Vec<f64>,
+    values: Vec<f64>,
+}
+
+impl Stored {
+    fn new(function: Box<dyn RateFunction>, x: &[f64]) -> Self {
+        Self {
+            validity: Validity::new(function.is_invariant()),
+            function,
+            x: x.to_vec(),
+            values: vec![0.0; x.len()],
+        }
+    }
+
+    fn update(
+        &mut self,
+        t: f64,
+        y: &[f64],
+        check: impl FnOnce(&mut [f64]) -> Result<()>,
+    ) -> Result<&[f64]> {
+        self.validity.update(t, y, || {
+            self.function.evaluate(&self.x, t, y, &mut self.values)?;
+            check(&mut self.values)
+        })?;
+        Ok(&self.values)
+    }
+}
+
+/// Averages of a function of the user over each cell.
+struct Averages {
+    points: Stored,
+    /// Weights of the points, divided by the width of the cell.
+    weights: Vec<f64>,
+    values: Vec<f64>,
+}
+
+impl Averages {
+    /// Points of the quadrature in each cell, as in [`Grid1::cell_averages`].
+    const POINTS: usize = 5;
+
+    fn new(function: Box<dyn RateFunction>, grid: &Grid1) -> Self {
+        let rule = GaussLegendre::new(Self::POINTS);
+        let (x, weights): (Vec<_>, Vec<_>) = grid
+            .edges()
+            .windows(2)
+            .zip(grid.widths())
+            .flat_map(|(e, width)| rule.points(e[0], e[1]).map(move |(x, w)| (x, w / width)))
+            .unzip();
+        Self {
+            points: Stored::new(function, &x),
+            weights,
+            values: vec![0.0; grid.ncells()],
+        }
+    }
+
+    fn update(&mut self, name: &'static str, t: f64, y: &[f64]) -> Result<&[f64]> {
+        let (weights, averages) = (&self.weights, &mut self.values);
+        self.points.update(t, y, |values| {
+            check_finite(name, values)?;
+            let cells = values
+                .chunks(Self::POINTS)
+                .zip(weights.chunks(Self::POINTS));
+            for (average, (values, weights)) in averages.iter_mut().zip(cells) {
+                *average = values.iter().zip(weights).map(|(v, w)| v * w).sum();
+            }
+            Ok(())
+        })?;
+        Ok(&self.values)
+    }
+}
+
+/// Square matrix of the derivatives of the rates `i` with respect to `u[j]`, stored by rows.
+pub(crate) struct Jacobian<'a> {
+    values: &'a mut [f64],
+    ncells: usize,
+}
+
+impl<'a> Jacobian<'a> {
+    /// Create a matrix with zeros. There must be `ncells^2` values.
+    pub(crate) fn zeros(values: &'a mut [f64], ncells: usize) -> Self {
+        values.fill(0.0);
+        Self { values, ncells }
+    }
+
+    fn add(&mut self, i: usize, j: usize, value: f64) {
+        self.values[i * self.ncells + j] += value;
     }
 }
 
