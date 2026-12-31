@@ -193,7 +193,8 @@ class Grid1:
         return np.array_equal(self._edges, other._edges)
 
     def __hash__(self) -> int:
-        return hash(self._edges.tobytes())
+        # The sum converts -0.0 to 0.0, which is equal
+        return hash((self._edges + 0.0).tobytes())
 
     def __reduce__(self):
         return (type(self), (self._edges,))

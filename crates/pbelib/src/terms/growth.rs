@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use super::{Jacobian, LOSS_LOWER, LOSS_UPPER, Losses, OutOfDomain, Stored};
-use crate::error::{Error, Result, check_finite, check_len};
+use super::{Jacobian, LOSS_LOWER, LOSS_UPPER, Losses, OutOfDomain, Stored, check_not_negative};
+use crate::error::{Error, Result, check_len};
 use crate::function::{Pointwise, RateFunction};
 use crate::grid::Grid1;
 use crate::scalar::{Dual, Scalar};
@@ -81,13 +81,14 @@ impl Growth {
 
     /// Set the nucleation rate `B(t, y)`: the number of particles that are formed at the lower limit of
     /// the grid, per unit of time and volume of the system. They enter the first cell, for any growth
-    /// rate.
+    /// rate. Negative values are taken as 0.
     #[must_use]
     pub fn nucleation(self, rate: impl Fn(f64, &[f64]) -> f64 + Send + Sync + 'static) -> Self {
         self.nucleation_from_function(Pointwise(move |_: f64, t: f64, y: &[f64]| rate(t, y)))
     }
 
     /// Set the nucleation rate with any [`RateFunction`]. It is evaluated at the lower limit of the grid.
+    /// Negative values are an error if the function is invariant.
     #[must_use]
     pub fn nucleation_from_function(mut self, rate: impl RateFunction + 'static) -> Self {
         self.nucleation = Some(Box::new(rate));
@@ -132,6 +133,7 @@ impl fmt::Debug for Growth {
 
 /// Rates of growth.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GrowthRates<'a> {
     /// Rate of change of the number density, as cell averages.
     pub net: &'a [f64],
@@ -185,8 +187,8 @@ impl GrowthTerm {
     ///
     /// # Errors
     ///
-    /// If the length of `u` is not the number of cells, if a function fails or is not finite, or if the
-    /// nucleation rate is negative. At the lower limit of the grid, the growth rate can be `+∞`, for
+    /// If the length of `u` is not the number of cells, if a function fails or is not finite, or if an
+    /// invariant nucleation rate is negative. At the lower limit of the grid, the growth rate can be `+∞`, for
     /// example for `g = 1/x`, because no particles enter there.
     pub fn rates(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<GrowthRates<'_>> {
         let n = self.widths.len();
@@ -270,12 +272,9 @@ impl GrowthTerm {
             }
         })?;
         if let Some(nucleation) = &mut self.nucleation {
+            let invariant = nucleation.function.is_invariant();
             nucleation.update(t, y, |b| {
-                check_finite("nucleation rate", b)?;
-                if b[0] < 0.0 {
-                    return Err(Error::invalid("nucleation rate", "it must not be negative"));
-                }
-                Ok(())
+                check_not_negative("nucleation rate", b, invariant)
             })?;
         }
         Ok(())

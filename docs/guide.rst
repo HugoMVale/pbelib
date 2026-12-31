@@ -139,6 +139,13 @@ Their initial values are `y0`. They are constant, unless `dydt` gives their deri
 >>> print(f"{solution.t[-1]:.2f}, {solution.y[-1, 0]:.2f}")
 2.77, 0.50
 
+The functions can also call the methods of the same equation. For example, ``pbe.rhs(t, u, y)`` in `dydt`
+gives the rate at which the particles take up material, including all terms.
+
+Due to the errors of the integration, a concentration that goes to 0 can become slightly negative. Negative
+nucleation rates and frequencies are therefore taken as 0. If another function is not defined for negative
+values, for example a fractional power, use :func:`numpy.maximum`.
+
 If the volume of the system changes, it is usually one of these variables, and is also given to `Flow`.
 
 Choice of the method

@@ -6,7 +6,12 @@
 Population balance equations in Rust, with Python bindings. See the
 [documentation](https://hugomvale.github.io/pbelib/).
 
-> **Status:** in development, not released yet. The [plan](specs/PLAN.md) shows the progress.
+```sh
+pip install pbelib   # Python 3.12 or newer
+cargo add pbelib     # Rust 1.90 or newer
+```
+
+The interface can still change until version 1.0.
 
 pbelib solves equations with one internal coordinate (e.g. particle volume or diameter) and any
 combination of aggregation, breakage, growth, sources, inflow and outflow. It can be used in two
@@ -31,7 +36,7 @@ solution = pbe.solve((0, 2), u0)  # standalone
 result = solve_ivp(pbe.rhs, (0, 2), u0, method="BDF", jac=pbe.jacobian)  # embedded
 ```
 
-The same is possible [in Rust](crates/pbelib/README.md).
+The same is possible [in Rust](https://github.com/HugoMVale/pbelib/blob/main/crates/pbelib/README.md).
 
 ## Methods
 
@@ -41,7 +46,7 @@ The same is possible [in Rust](crates/pbelib/README.md).
   [HR-WENO](https://github.com/HugoMVale/HR-WENO).
 
 The library is the successor of [pbepack](https://github.com/HugoMVale/pbepack), written in Fortran.
-The [design](specs/design.md) lists the errors of pbepack that are corrected here.
+The [design](https://github.com/HugoMVale/pbelib/blob/main/specs/design.md) lists the errors of pbepack that are corrected here.
 
 ## License
 

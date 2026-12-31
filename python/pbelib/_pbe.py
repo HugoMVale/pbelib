@@ -1,6 +1,7 @@
 """Population balance equation and its solution."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
@@ -163,7 +164,7 @@ class Pbe1:
     ):
         self._grid = grid
         flows = _list(flow, Flow)
-        self._core = _core.Pbe1(
+        self._definition = (
             grid._native,
             _list(aggregation, Aggregation),
             _list(breakage, Breakage),
@@ -171,6 +172,21 @@ class Pbe1:
             _list(source, Source),
             flows[0] if flows else None,
         )
+        # A native object can only do one calculation at a time. Another one is needed for
+        # several threads, or if a function given to `solve` uses this equation
+        self._free = [_core.Pbe1(*self._definition)]
+
+    @contextmanager
+    def _native(self) -> Iterator[_core.Pbe1]:
+        """Native object that is not in use."""
+        try:
+            native = self._free.pop()
+        except IndexError:
+            native = _core.Pbe1(*self._definition)
+        try:
+            yield native
+        finally:
+            self._free.append(native)
 
     @property
     def grid(self) -> Grid1:
@@ -194,7 +210,8 @@ class Pbe1:
         ndarray
             Rate of change of `u`.
         """
-        return self._core.rhs(t, vector("u", u), environment(y))
+        with self._native() as core:
+            return core.rhs(t, vector("u", u), environment(y))
 
     def jacobian(self, t: float, u: ArrayLike, y: ArrayLike | None = None) -> FloatArray:
         """Compute the Jacobian matrix of the right-hand side with respect to `u`.
@@ -216,7 +233,8 @@ class Pbe1:
             The element ``[i, j]`` is the derivative of ``rhs[i]`` with respect to
             ``u[j]``.
         """
-        values = self._core.jacobian(t, vector("u", u), environment(y))
+        with self._native() as core:
+            values = core.jacobian(t, vector("u", u), environment(y))
         return values.reshape(self._grid.ncells, -1)
 
     def losses(self, t: float, u: ArrayLike, y: ArrayLike | None = None) -> Losses[float]:
@@ -236,7 +254,8 @@ class Pbe1:
         Losses
             Rates.
         """
-        return Losses(*self._core.losses(t, vector("u", u), environment(y)))
+        with self._native() as core:
+            return Losses(*core.losses(t, vector("u", u), environment(y)))
 
     def solve(
         self,
@@ -271,7 +290,7 @@ class Pbe1:
         stop : callable, optional
             Function ``f(t, u, y)`` that stops the integration when it changes sign. The
             sign is checked after each step; if it changes twice in one step, this is not
-            noticed.
+            noticed. The function can be 0 at the initial time.
         method : {'bdf', 'tsit45'}
             Implicit method of variable order, suitable for all problems, or explicit
             Runge-Kutta method of order 5. The latter is several times faster if the
@@ -333,25 +352,26 @@ class Pbe1:
             function = dydt
 
             def derivatives(t, u, y):
-                values = np.asarray(function(t, u, y), dtype=np.float64)
+                values = function(t, u, y)
                 # A number is only clear if there is one variable
-                if values.ndim == 0 and len(y) > 1:
+                if values is not None and np.ndim(values) == 0 and len(y) > 1:
                     raise ValueError(f"`dydt` must return {len(y)} values, not a number")
                 return results("derivatives of y", values, y.shape)
 
-        t, u, y, losses, condition, statistics = self._core.solve(
-            (start, end),
-            vector("u0", u0),
-            y,
-            derivatives,
-            None if t_eval is None else vector("t_eval", t_eval),
-            stop,
-            method == "tsit45",
-            rtol,
-            atol_u,
-            None if atol_y is None else environment(atol_y, "atol_y"),
-            max_steps,
-        )
+        with self._native() as core:
+            t, u, y, losses, condition, statistics = core.solve(
+                (start, end),
+                vector("u0", u0),
+                y,
+                derivatives,
+                None if t_eval is None else vector("t_eval", t_eval),
+                stop,
+                method == "tsit45",
+                rtol,
+                atol_u,
+                None if atol_y is None else environment(atol_y, "atol_y"),
+                max_steps,
+            )
         return Solution(
             grid=self._grid,
             t=t,

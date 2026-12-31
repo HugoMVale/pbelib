@@ -132,7 +132,8 @@ impl Problem {
     /// Stop before the final time if a closure `f(t, u, y)` changes sign. The time when it happens is the
     /// last one of the solution.
     ///
-    /// The sign is checked after each step. If it changes twice in one step, this is not noticed.
+    /// The sign is checked after each step. If it changes twice in one step, this is not noticed. The
+    /// function can be 0 at the initial time.
     #[must_use]
     pub fn stop_when(self, f: impl Fn(f64, &[f64], &[f64]) -> f64 + 'static) -> Self {
         self.stop_when_function(Closure(f))
@@ -194,6 +195,7 @@ impl fmt::Debug for Problem {
 
 /// Method for the integration in time. Both choose their steps according to the tolerances.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Method {
     /// Implicit method of variable order (backward differentiation formulas). It is suitable for all
     /// problems, including stiff ones, where some cells change much faster than the whole distribution.
@@ -301,6 +303,7 @@ impl Options {
 
 /// Why the integration ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StopReason {
     /// The final time was reached.
     Completed,
@@ -310,6 +313,7 @@ pub enum StopReason {
 
 /// Work done by the solver.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Statistics {
     /// Number of steps.
     pub steps: usize,
@@ -693,7 +697,9 @@ impl<'a> Guard<'a> {
         result.map_err(|error| {
             self.failure(match error {
                 DiffsolError::OdeSolverError(OdeSolverError::StepSizeTooSmall { .. }) => {
-                    "the steps became too small; the solution may become infinite".into()
+                    "the steps became too small; the solution may become infinite, or the absolute \
+                     tolerances may be too small"
+                        .into()
                 }
                 DiffsolError::OdeSolverError(OdeSolverError::TooManyErrorTestFailures {
                     ..

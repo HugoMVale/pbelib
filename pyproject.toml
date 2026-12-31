@@ -11,7 +11,7 @@ authors = [
 ]
 keywords = ["population balance", "aggregation", "breakage", "crystallization", "WENO"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",

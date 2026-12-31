@@ -39,6 +39,7 @@ def test_equality_and_pickle():
     assert_array_equal(copy.centers, grid.centers)
     assert grid != Grid1.linear(0, 1, 8)
     assert grid != "grid"
+    assert hash(Grid1([-0.0, 1])) == hash(Grid1([0.0, 1]))
 
 
 def test_averages_and_moments():

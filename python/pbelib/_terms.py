@@ -40,7 +40,8 @@ class Aggregation:
     ----------
     frequency : Kernel, callable, Invariant or float
         Aggregation frequency: one of `pbelib.kernels`, a function ``a(x1, x2, t, y)``, or
-        a constant. It must be symmetric, and is evaluated only for ``x1 <= x2``.
+        a constant. It must be symmetric, and is evaluated only for ``x1 <= x2``. Negative
+        values are taken as 0, or are an error if they do not depend on `t` or `y`.
     moment : float, default 1
         Conserved moment `m`: 1 if the internal coordinate is a mass or a volume, and 3 if
         it is a diameter.
@@ -190,7 +191,8 @@ class Breakage:
     Parameters
     ----------
     frequency : callable, Invariant or float
-        Breakage frequency: a function ``b(x, t, y)``, or a constant.
+        Breakage frequency: a function ``b(x, t, y)``, or a constant. Negative values are
+        taken as 0, or are an error if they do not depend on `t` or `y`.
     daughters : Daughters, callable or Invariant
         Fragments: one of the definitions of `Daughters`, or a function
         ``d(x, xp, t, y)`` for the number density of the fragments `x` of a particle `xp`.
@@ -242,7 +244,8 @@ class Growth:
     nucleation : callable or float, optional
         Nucleation rate: a function ``B(t, y)``, or a constant. It is the number of
         particles that are formed at the lower limit of the grid, per unit of time and
-        volume of the system. They enter the first cell, for any growth rate.
+        volume of the system. They enter the first cell, for any growth rate. Negative
+        values of a function are taken as 0.
     order : {5, 3, 1}
         Order of the reconstruction. With order 1 there are no oscillations at all, but
         discontinuities are smeared over many cells.

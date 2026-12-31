@@ -287,6 +287,10 @@ def test_wrong_results():
     u = np.ones(3)
     with pytest.raises(ValueError, match=r"growth rate must return .* \(4,\).* \(3,\)"):
         Pbe1(grid, growth=Growth(lambda x, t, y: x[1:])).rhs(0, u)
+    with pytest.raises(TypeError, match="growth rate returned None"):
+        Pbe1(grid, growth=Growth(lambda x, t, y: None)).rhs(0, u)  # type: ignore
+    with pytest.raises(ValueError, match="aggregation frequency.*negative"):
+        Pbe1(grid, aggregation=Aggregation(-1.0)).rhs(0, u)
     with pytest.raises(ValueError, match="source"):
         Pbe1(grid, source=Source(lambda x, t, y: np.nan)).rhs(0, u)
     with pytest.raises(ValueError, match="volume"):

@@ -2,8 +2,10 @@
 
 use std::fmt;
 
-use super::{Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity};
-use crate::error::{Error, Result, check_finite, check_len};
+use super::{
+    Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity, check_not_negative,
+};
+use crate::error::{Error, Result, check_len};
 use crate::function::{Invariant, PairFunction, Pointwise, RateFunction};
 use crate::grid::Grid1;
 use crate::quadrature::GaussLegendre;
@@ -26,7 +28,9 @@ const VOLUME_TOLERANCE: f64 = 0.05;
 ///
 /// where `b(x, t, y)` is the breakage frequency, and `d(x, x', t, y)` is the number density of the
 /// fragments `x` of a particle `x'`, see [`Daughters`]. Breakage conserves the moment `m`, which is 1
-/// (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter.
+/// (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter. Negative
+/// values of the frequency are taken as 0, or are an error if the function is
+/// [`Invariant`](crate::function::Invariant).
 ///
 /// # Method
 ///
@@ -392,10 +396,11 @@ impl BreakageTerm {
 
     /// Evaluate the functions of the user, and check the fragments of the particles that break.
     fn update(&mut self, t: f64, y: &[f64]) -> Result<()> {
+        let invariant = self.frequency.is_invariant();
         self.validity.update(t, y, || {
             self.frequency
                 .evaluate(&self.centers, t, y, &mut self.values)?;
-            check_finite("breakage frequency", &self.values)
+            check_not_negative("breakage frequency", &mut self.values, invariant)
         })?;
         if let Some(distribution) = &mut self.distribution {
             distribution.update(t, y, &mut self.fragments)?;
