@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{Jacobian, OutOfDomain, Stored};
+use super::{Jacobian, LOSS_LOWER, LOSS_UPPER, Losses, OutOfDomain, Stored};
 use crate::error::{Error, Result, check_finite, check_len};
 use crate::function::{Pointwise, RateFunction};
 use crate::grid::Grid1;
@@ -214,6 +214,15 @@ impl GrowthTerm {
         })
     }
 
+    /// Particles that leave the grid, for the last rates computed.
+    pub(crate) fn losses(&self) -> Losses {
+        Losses {
+            moment: 0.0,
+            lower: self.nuclei() - self.fluxes[0],
+            upper: self.fluxes[self.widths.len()],
+        }
+    }
+
     /// Add the derivatives of the net rate with respect to `u`.
     pub(crate) fn add_jacobian(
         &mut self,
@@ -234,9 +243,13 @@ impl GrowthTerm {
                 out.add(i, column, (left - right) / self.widths[i]);
                 if i > 0 {
                     out.add(i - 1, column, -left / self.widths[i - 1]);
+                } else {
+                    out.add_loss(LOSS_LOWER, column, -left);
                 }
                 if i + 1 < n {
                     out.add(i + 1, column, right / self.widths[i + 1]);
+                } else {
+                    out.add_loss(LOSS_UPPER, column, right);
                 }
             }
         }

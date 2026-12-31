@@ -50,7 +50,8 @@ let mut pbe = Pbe1::builder(grid)
     .growth(Growth::new(|x, t, y| y[0]))
     .build()?;
 pbe.rhs(t, &u, &y, &mut dudt)?;           // embedded
-let sol = pbe.solve(&problem, &options)?; // standalone
+let problem = Problem::new((0.0, 10.0), u0).y0([1.0]).dydt(|t, u, y, dydt| ...);
+let sol = pbe.solve(&problem, &Options::default())?; // standalone
 ```
 
 ```python
@@ -66,7 +67,7 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
 - **Caching**: the aggregation and breakage matrices depend on `(t, y)` but not on `u`. They are recomputed only if `t` or `y` changes, and never if the function is `Invariant`, i.e. depends only on the internal coordinate.
 - **Aggregation**: pairs are assigned to cells by binary search, O(n² log n) instead of O(n³).
 - **Out-of-domain rule**, the same for aggregation and breakage: inside the domain, the chosen moment is always conserved. Between the first or last pivot and the limit of the grid, this means that the number is not conserved. Outside, particles are discarded (default) or moved to the nearest cell. The rate of loss can be queried, and `solve` reports the total.
-- **Breakage**: continuous fragment distributions, given as `d(x, x', t, y)` or as a function of the volume fraction `z`, and discrete ones such as splitting into two equal halves. Here, volume means the conserved quantity `x^m`.
+- **Breakage**: continuous fragment distributions, given as `d(x, x')`, `d(x, x', t, y)` or as a function of the volume fraction `z`, and discrete ones such as splitting into two equal halves. Here, volume means the conserved quantity `x^m`.
   - Each point of the quadrature is a fragment that is distributed over two pivots like a new particle in aggregation, so the same code applies the out-of-domain rule. The intervals end at the pivots, and are at most 1/8 of the original particle.
   - The normalization would hide a wrong distribution, so a correction above 5% is an error. In tests with normal distributions, standard deviations down to 2% of the volume were accepted.
   - Fragments of the first cell return to it, so breakage has no effect there, except for losses below the grid.
@@ -86,6 +87,11 @@ solve_ivp(lambda t, u: pbe.rhs(t, u), (0, 10), u0)  # embedded
   - Tested with a prototype (aggregation with 100 and 300 cells, frequency given by a Python function, BDF, ESDIRK and explicit methods). Exceptions of the Python function reach the caller unchanged, also in the first evaluation; NaN ends with an error; the stop condition works; the mass is conserved to rounding.
   - The explicit method was 6 to 19 times faster than BDF for pure aggregation, which is not stiff. The choice of the method matters, and must be documented.
   - It brings about 100 other crates and needs Rust 1.90.
+  - The time of the solver goes from 0 to 1, because `diffsol` has absolute values for the first step and the smallest one. Otherwise, the result would depend on the unit of time.
+  - There is one relative tolerance, and separate absolute tolerances for `u` and `y`. The default for `u` is different for each cell: the density for which the cell has a fraction `rtol/1000` of the initial moments of order 0 to 3. One value for all cells would ignore the large particles, which are few but can have most of the mass.
+  - The losses out of the domain are part of the state, with exact derivatives, but do not affect the steps. The balances of the conserved moment, and of the number of particles for growth, are therefore exact to rounding.
+  - The derivatives of the environment, and those with respect to `y`, are computed by finite differences.
+  - Both methods were compared for 100 cells and `rtol = 1e-6`. Tsit45 was 2 to 15 times faster for aggregation, breakage and growth on usual grids. BDF was needed for growth on a logarithmic grid, and for very fast breakage. BDF is the default, because it always works.
 - **Stop condition**: `solve` can stop at a time or when a user function of `(t, u, y)` changes sign.
 - **Errors**: `Result` everywhere in Rust, no panics; exceptions in Python, including those raised in the user's own functions.
 

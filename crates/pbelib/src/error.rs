@@ -32,6 +32,13 @@ pub enum Error {
         /// Position of the first of these values.
         index: usize,
     },
+    /// The integration in time failed.
+    Integration {
+        /// Time that was reached.
+        t: f64,
+        /// What happened.
+        reason: String,
+    },
     /// A function supplied by the user failed.
     Function(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -56,6 +63,9 @@ impl fmt::Display for Error {
             } => write!(f, "`{name}` has length {actual}, expected {expected}"),
             Self::NotFinite { name, index } => {
                 write!(f, "`{name}` is not finite at index {index}")
+            }
+            Self::Integration { t, reason } => {
+                write!(f, "the integration failed at t = {t}: {reason}")
             }
             Self::Function(source) => write!(f, "a function of the user failed: {source}"),
         }
@@ -108,6 +118,13 @@ mod tests {
             (
                 check_finite("u", &[1.0, f64::NAN]).unwrap_err(),
                 "`u` is not finite at index 1",
+            ),
+            (
+                Error::Integration {
+                    t: 1.5,
+                    reason: "boom".into(),
+                },
+                "the integration failed at t = 1.5: boom",
             ),
             (
                 Error::Function("boom".into()),

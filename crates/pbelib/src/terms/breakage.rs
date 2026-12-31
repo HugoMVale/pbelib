@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{Jacobian, OutOfDomain, Pivots, Rates, Target, Validity};
+use super::{Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity};
 use crate::error::{Error, Result, check_finite, check_len};
 use crate::function::{Invariant, PairFunction, Pointwise, RateFunction};
 use crate::grid::Grid1;
@@ -362,6 +362,8 @@ impl BreakageTerm {
                 continue;
             }
             out.add(k, k, -frequency);
+            let loss = self.fragments.losses[k] * frequency * self.widths[k];
+            out.add_loss(LOSS_MOMENT, k, loss);
             for (i, number) in self.fragments.row(k).iter().enumerate() {
                 out.add(i, k, number * frequency * self.widths[k] / self.widths[i]);
             }

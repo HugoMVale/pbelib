@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M5 is in review. Next: M6.
+**Current state:** M6 is in review. Next: M7.
 
 ## How it works
 
@@ -21,8 +21,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M2 Aggregation | M1 | done |
 | M3 Breakage | M1 | done |
 | M4 Growth | M1 | done |
-| M5 Embedded mode | M2, M3, M4 | in review |
-| M6 Standalone mode | M5 | |
+| M5 Embedded mode | M2, M3, M4 | done |
+| M6 Standalone mode | M5 | in review |
 | M7 Python | M6 | |
 | M8 Documentation | M7 | |
 | M9 Release 0.1 | M8 | |
@@ -88,10 +88,10 @@ test.
 
 ## M6 Standalone mode
 
-- [ ] `solve` with the stiff and the explicit method, and separate tolerances for `u` and `y`
-- [ ] Coupling with `y`
-- [ ] Stop condition
-- [ ] Solution object, with moments and losses out of the domain
+- [x] `solve` with the stiff and the explicit method, and separate tolerances for `u` and `y`
+- [x] Coupling with `y`
+- [x] Stop condition
+- [x] Solution object, with moments and losses out of the domain
 
 **Done when** the analytical solutions are reproduced, and errors 9, 11 and 13 have tests.
 
@@ -144,3 +144,8 @@ test.
 | 2026-12-31 | The Jacobian of growth is computed by forward automatic differentiation, not finite differences, because `u` can have very different magnitudes. No dependency is needed |
 | 2026-12-31 | One function gives the volume and all flow rates (`FlowState`); the volume can be one of the variables `y` |
 | 2026-12-31 | A `Pbe1` can have several terms of the same type, except flow. Aggregation and breakage must conserve the same moment |
+| 2026-12-31 | Fragment distributions that do not depend on `t` or `y` (`Daughters::invariant`) are checked in `build`, if the breakage frequency does not depend on them either |
+| 2026-12-31 | The feature `solver` is enabled by default. Without it, the Rust library has no dependencies |
+| 2026-12-31 | The solver uses a time from 0 to 1, because `diffsol` has absolute limits for the steps |
+| 2026-12-31 | The default absolute tolerance is different for each cell, based on the first four moments |
+| 2026-12-31 | The losses are integrated together with `u`, so the balances are exact to rounding |
