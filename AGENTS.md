@@ -38,7 +38,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
-uv run pyrefly check
+uv run --group browser pyrefly check
 uv run --group docs docs/build.py    # `--static` without the interactive gallery
 uv run --group browser pytest tests/browser    # the site must be built; see the file for the browser
 uv run pre-commit install    # runs the lint and type checks before each push
