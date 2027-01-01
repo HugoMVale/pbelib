@@ -132,6 +132,22 @@ def test_stop(method):
     assert_array_equal(solution.y, [[9], [9], [9]])
 
 
+@pytest.mark.parametrize("method", METHODS)
+def test_stop_without_sign(method):
+    """A condition that stays 0 does not stop the solver, and a Boolean is an error."""
+    pbe = Pbe1(Grid1.linear(0, 1, 1), source=Source(1))
+    solution = pbe.solve((0, 10), [1], stop=lambda t, u, y: 0.0, method=method)
+    assert (solution.stop_reason, solution.t[-1]) == ("completed", 10)
+    conditions: tuple[Any, ...] = (
+        lambda t, u, y: t > 5,
+        lambda t, u, y: u[0] > 5,
+        lambda t, u, y: np.array(t > 5),
+    )
+    for condition in conditions:
+        with pytest.raises(TypeError, match="not a Boolean"):
+            pbe.solve((0, 10), [1], stop=condition, method=method)
+
+
 def test_steps():
     """Without `t_eval`, all steps are stored."""
     pbe = Pbe1(Grid1.linear(0, 1, 2), source=Source(1))
@@ -194,6 +210,9 @@ def test_errors():
         pbe.solve((0, 1), [0, 0], y0=[1, 1], dydt=lambda t, u, y: 1.0)
     with pytest.raises(ValueError, match=r"derivatives of y must return .* \(2,\)"):
         pbe.solve((0, 1), [0, 0], y0=[1, 1], dydt=lambda t, u, y: [1.0])
+    for times in ([0, 2], [0, np.nan]):
+        with pytest.raises(ValueError, match="`t_eval`"):
+            pbe.solve((0, 1), [0, 0], t_eval=times)
     with pytest.raises(ValueError, match="rtol"):
         pbe.solve((0, 1), [0, 0], rtol=-1)
 

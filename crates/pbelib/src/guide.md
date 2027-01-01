@@ -142,7 +142,8 @@ let parabolic = Daughters::self_similar(|z| 12.0 * z * (1.0 - z));
 let uniform = Daughters::invariant(|_x, parent| 2.0 / parent);
 ```
 
-The fragments must have the same total volume as the original particle. A difference of more than 5% is an error.
+The fragments must have the same total volume as the original particle. A difference of more than 5% is an error,
+and so are negative values of a distribution that does not depend on `t` or `y`.
 
 ## Particles outside the grid
 
@@ -211,6 +212,9 @@ let last = solution.len() - 1;
 assert!((solution.y(last)[0] - 0.5).abs() < 1e-3);
 # Ok::<(), pbelib::Error>(())
 ```
+
+The closure of [`Problem::stop_when`] must return a number that changes sign, such as `t - 5.0`. It can be 0 at the
+beginning. As long as it stays 0, the integration continues.
 
 To return an error instead of a panic, implement [`EnvironmentFunction`] or [`StopFunction`], and use
 [`Problem::dydt_from_function`] or [`Problem::stop_when_function`].
@@ -327,6 +331,7 @@ There are two independent errors, and the largest one decides:
 [`Problem`]: crate::Problem
 [`Problem::dydt`]: crate::Problem::dydt
 [`Problem::dydt_from_function`]: crate::Problem::dydt_from_function
+[`Problem::stop_when`]: crate::Problem::stop_when
 [`Problem::stop_when_function`]: crate::Problem::stop_when_function
 [`Problem::times`]: crate::Problem::times
 [`Problem::y0`]: crate::Problem::y0

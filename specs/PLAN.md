@@ -120,7 +120,9 @@ test.
 
 - [x] Review of the whole code
 - [x] Release workflow: wheels, crates.io, PyPI; started by hand
-- [ ] Hugo: first version of the crate published by hand, then trusted publishing on crates.io
+- [x] Corrections after the [audit](AUDIT-0.1.0.md), findings 1 to 8
+- [ ] Hugo: workflow *Release* without *publish*, green for the commit to publish
+- [ ] Hugo: first version of the crate published by hand from that commit, then trusted publishing on crates.io
 - [ ] Hugo: trusted publishing on PyPI (pending publisher)
 - [ ] Hugo: workflow *Release* started with *publish*; it publishes on PyPI and creates the release on GitHub
 
@@ -193,3 +195,6 @@ code in both guides is tested.
 | 2027-01-01 | The guide for Rust is in rustdoc, not on the site, so that docs.rs has it for each version and `cargo test` runs its examples |
 | 2027-01-01 | The gallery is interactive, with pbelib in WebAssembly. Prototype: `diffsol` works without changes, the results are those of the native library to rounding, the module has 136 kB compressed, and typical cases with 100 cells take 2 to 35 ms |
 | 2027-01-01 | Version 0.1.0 is published after M12, because docs.rs shows the documentation that is in each version |
+| 2027-01-01 | The first version of the crate is published only after the release workflow, without *publish*, is green for the same commit, because a published version cannot be changed |
+| 2027-01-01 | Stop condition: a function that has been 0 since the initial time does not stop the integration. Python: a Boolean is an error |
+| 2027-01-01 | Negative values of a fragment distribution are an error if it is invariant, and otherwise taken as 0, as for frequencies |

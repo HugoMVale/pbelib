@@ -305,6 +305,80 @@ fn stop_condition() {
     }
 }
 
+/// A condition without a sign does not stop the integration, and the final time is still exact.
+#[test]
+fn stop_condition_that_stays_zero() {
+    let grid = Grid1::linear(0.0, 1.0, 1).unwrap();
+    // The solver needs small steps
+    let mut pbe = Pbe1::builder(grid)
+        .source(Source::new(|_, t, _| (20.0 * t).cos()))
+        .build()
+        .unwrap();
+    let zero_until_2 = |f: fn(f64) -> f64| move |t: f64| if t < 2.0 { 0.0 } else { f(t) };
+    for method in METHODS {
+        let expected = solve(&mut pbe, &Problem::new((0.0, 10.0), [1.0]), method);
+        assert_eq!(expected.times()[expected.len() - 1], 10.0);
+        let mut run = |f: Box<dyn Fn(f64) -> f64>| {
+            let problem = Problem::new((0.0, 10.0), [1.0]).stop_when(move |t, _, _| f(t));
+            solve(&mut pbe, &problem, method)
+        };
+        // The same steps as without a condition
+        assert_eq!(run(Box::new(|_| 0.0)), expected);
+        for sign in [|_| 1.0, |_| -1.0] {
+            assert_eq!(run(Box::new(zero_until_2(sign))), expected);
+        }
+        // It changes sign afterwards
+        for f in [|t| 5.0 - t, |t| t - 5.0] {
+            let solution = run(Box::new(zero_until_2(f)));
+            assert_eq!(solution.stop_reason(), StopReason::Condition);
+            assert_close(*solution.times().last().unwrap(), 5.0, 1e-9);
+        }
+    }
+}
+
+/// Times next to the steps of the solver. Those of the solver are normalized, so the rounding is different.
+#[test]
+fn times_next_to_the_steps() {
+    let grid = Grid1::logarithmic(1e-3, 20.0, 20).unwrap();
+    let u0 = exponential(&grid);
+    let mut pbe = Pbe1::builder(grid)
+        .breakage(Breakage::new(|x, _, _| x, Daughters::uniform()))
+        .build()
+        .unwrap();
+    for method in METHODS {
+        for tspan in [(0.0, 7.0), (-5.0, 5.3), (-1.0, 9.9), (100.0, 110.7)] {
+            let steps = solve(&mut pbe, &Problem::new(tspan, u0.clone()), method);
+            let interior = 1..steps.len() - 1;
+            for shift in [f64::next_up, f64::next_down] {
+                let times: Vec<f64> = interior.clone().map(|i| shift(steps.times()[i])).collect();
+                let problem = Problem::new(tspan, u0.clone()).times(times.clone());
+                let solution = solve(&mut pbe, &problem, method);
+                assert_eq!(solution.times(), times);
+                for i in interior.clone() {
+                    for (a, e) in solution.u(i - 1).iter().zip(steps.u(i)) {
+                        assert!((a - e).abs() < 1e-9 * u0[0], "{a} != {e}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The example of the README: breakage is slow, so the number of particles decreases.
+#[test]
+fn example_of_the_readme() {
+    let grid = Grid1::logarithmic(1e-4, 100.0, 100).unwrap();
+    let u0 = exponential(&grid);
+    let mut pbe = Pbe1::builder(grid)
+        .aggregation(Aggregation::from_kernel(kernels::sum(0.5)))
+        .breakage(Breakage::new(|x, _, _| 0.1 * x, Daughters::uniform()))
+        .build()
+        .unwrap();
+    let solution = solve(&mut pbe, &Problem::new((0.0, 1.0), u0), Method::Bdf);
+    let numbers = solution.moments(0.0).unwrap();
+    assert!(numbers[solution.len() - 1] < numbers[0]);
+}
+
 /// Without given times, the solution has the initial time and all steps.
 #[test]
 fn times_of_the_steps() {

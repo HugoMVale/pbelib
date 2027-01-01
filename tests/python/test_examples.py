@@ -52,9 +52,10 @@ def test_readme_python():
 
 def test_readme_rust():
     """The Rust example is that of the crate, which is tested by `cargo test`."""
-    tested = code("crates/pbelib/README.md", "rust").splitlines(keepends=True)
-    visible = "".join(line for line in tested if not line.startswith("# "))
-    assert code("README.md", "rust") == visible
+    example = code("README.md", "rust")
+    assert example == code("crates/pbelib/README.md", "rust")
+    # Only rustdoc hides these lines, not crates.io or GitHub
+    assert not any(line.startswith("# ") for line in example.splitlines())
 
 
 def run(name: str) -> dict[str, Any]:

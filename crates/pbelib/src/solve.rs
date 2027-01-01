@@ -133,7 +133,11 @@ impl Problem {
     /// last one of the solution.
     ///
     /// The sign is checked after each step. If it changes twice in one step, this is not noticed. The
-    /// function can be 0 at the initial time.
+    /// function can be 0 at the initial time, and as long as it stays 0, the integration continues.
+    /// Afterwards, reaching 0 also counts as a change of sign.
+    ///
+    /// A condition that is true or false has no sign. For example, use `t - 5.0` instead of 0 and 1 for
+    /// `t > 5.0`.
     #[must_use]
     pub fn stop_when(self, f: impl Fn(f64, &[f64], &[f64]) -> f64 + 'static) -> Self {
         self.stop_when_function(Closure(f))
@@ -432,6 +436,8 @@ struct System<'a> {
     jacobian: Vec<f64>,
     /// Time and state for which the Jacobian is valid.
     jacobian_at: Option<(f64, Vec<f64>)>,
+    /// First sign of the stop function, or None while it has been 0 since the initial time.
+    stop_sign: Option<f64>,
     statistics: Statistics,
 }
 
@@ -448,6 +454,7 @@ impl<'a> System<'a> {
             typical: Vec::new(),
             jacobian: Vec::new(),
             jacobian_at: None,
+            stop_sign: None,
             statistics: Statistics::default(),
         };
         // This also finds errors in the functions of the user before the integration begins
@@ -519,15 +526,22 @@ impl<'a> System<'a> {
         Ok(())
     }
 
-    /// Function that changes sign if the integration has to stop.
-    fn stop(&self, s: f64, state: &[f64]) -> Result<f64> {
+    /// Function that is positive until the integration has to stop.
+    ///
+    /// The solver also stops if a function is still 0 after a step. This cannot be ignored afterwards,
+    /// because the solver does not check the final time in such a step. Therefore, the result is 1 until
+    /// the function of the user has a sign, and then relative to that sign.
+    fn stop(&mut self, s: f64, state: &[f64]) -> Result<f64> {
         let Some(function) = &self.problem.stop else {
             return Ok(1.0);
         };
         let (u, y) = self.split(state);
         let value = function.evaluate(self.time(s), u, y)?;
         check_finite("stop condition", &[value])?;
-        Ok(value)
+        if self.stop_sign.is_none() && value != 0.0 {
+            self.stop_sign = Some(value.signum());
+        }
+        Ok(self.stop_sign.map_or(1.0, |sign| sign * value))
     }
 
     /// Typical values of `u` and `y`, given the initial derivatives. They are positive.
@@ -849,7 +863,7 @@ where
             OdeSolverStopReason::TstopReached => 1.0,
             OdeSolverStopReason::InternalTimestep => solver.state().t,
         };
-        guard.time.set(reached);
+        let previous = guard.time.replace(reached);
         let time = guard.system.borrow().time(reached);
         let store = |solution: &mut Solution, t: f64, s: f64| -> Result<()> {
             let state = guard.check(solver.interpolate(s))?;
@@ -857,7 +871,8 @@ where
             Ok(())
         };
         while let Some(t) = times.next_if(|t| completed || *t <= time) {
-            store(&mut solution, t, normalized(t).min(reached))?;
+            // Rounding can give a time outside the step, where the solver does not interpolate
+            store(&mut solution, t, normalized(t).max(previous).min(reached))?;
         }
         if (problem.times.is_none() || condition) && solution.times.last() != Some(&time) {
             store(&mut solution, time, reached)?;

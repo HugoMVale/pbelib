@@ -287,6 +287,49 @@ fn wrong_distributions() {
     assert!(term.rates(0.0, &[1.0; 5], &[]).is_err());
 }
 
+/// Negative distributions, although the volume of the fragments is right.
+#[test]
+fn negative_distributions() {
+    let grid = Grid1::linear(0.0, 1.0, 20).unwrap();
+    let density = |z: f64| 2.0 + 40.0 * (z - 2.0 / 3.0);
+    let on = |daughters| Breakage::from_function(Invariant(|_| 1.0), daughters).on(&grid);
+    for daughters in [
+        Daughters::self_similar(density),
+        Daughters::invariant(move |x, xp| density(x / xp) / xp),
+    ] {
+        let error = on(daughters).unwrap_err().to_string();
+        assert!(error.contains("negative"), "{error}");
+    }
+
+    // Negative values due to rounding are taken as 0
+    let rounded = |z: f64| if z < 0.01 { -1e-12 } else { 2.0 };
+    for daughters in [
+        Daughters::self_similar(rounded),
+        Daughters::invariant(move |x, xp| rounded(x / xp) / xp),
+    ] {
+        let mut term = on(daughters).unwrap();
+        let rates = term.rates(0.0, &[1.0; 20], &[]).unwrap();
+        assert!(rates.birth.iter().all(|b| *b >= 0.0));
+    }
+
+    // Two distributions, mixed according to a concentration that solvers can try below 0
+    let mixed = Daughters::new(|x, xp, _, y| {
+        let z = x / xp;
+        (y[0] * 2.0 + (1.0 - y[0]) * 12.0 * z * (1.0 - z)) / xp
+    });
+    let mut term = on(mixed).unwrap();
+    let birth = |rates: pbelib::terms::Rates| rates.birth.to_vec();
+    let expected = birth(term.rates(0.0, &[1.0; 20], &[0.0]).unwrap());
+    let actual = birth(term.rates(0.0, &[1.0; 20], &[-1e-3]).unwrap());
+    for (a, e) in actual.iter().zip(&expected) {
+        assert!(*a >= 0.0);
+        assert!((a - e).abs() < 1e-2 * expected[0], "{a} != {e}");
+    }
+    // The volume without the negative values is wrong
+    let wrong = Daughters::new(move |x, xp, _, _| density(x / xp) / xp);
+    assert!(on(wrong).unwrap().rates(0.0, &[1.0; 20], &[]).is_err());
+}
+
 /// Functions that do not depend on `t` or `y` are checked when the term is prepared.
 #[test]
 fn invariant_functions_are_checked_early() {

@@ -17,6 +17,8 @@ const MAX_INTERVAL: f64 = 1.0 / 8.0;
 /// Largest relative difference between the volume of a particle and that of its fragments. Smaller
 /// differences are attributed to the quadrature, and corrected.
 const VOLUME_TOLERANCE: f64 = 0.05;
+/// Negative values of a distribution that are attributed to rounding, relative to the largest value.
+const NEGATIVE_TOLERANCE: f64 = 1e-9;
 
 /// Breakage of particles.
 ///
@@ -157,7 +159,7 @@ impl Daughters {
     /// The fragments must have the volume of the original particle: `∫(0,x') x^m d(x, x') dx = x'^m`.
     /// Differences up to 5%, due to the numerical integration, are corrected. Larger ones are an error,
     /// which means that the distribution is wrong or too narrow. Use [`discrete`](Self::discrete) for
-    /// very narrow distributions.
+    /// very narrow distributions. Negative values are an error too, except for rounding.
     ///
     /// This is checked when the term is prepared for a grid, if the breakage frequency is
     /// [`Invariant`] too. Otherwise, it is checked when the rates are computed, because the fragments of
@@ -169,7 +171,8 @@ impl Daughters {
 
     /// Continuous distribution given by a closure `d(x, x', t, y)`, with the conditions of
     /// [`invariant`](Self::invariant). They are checked when the rates are computed, for each `t` and
-    /// `y`. If the distribution does not depend on `t` or `y`, `invariant` is faster.
+    /// `y`. Negative values are taken as 0, as for the frequency. If the distribution does not depend on
+    /// `t` or `y`, `invariant` is faster.
     #[must_use]
     pub fn new(
         distribution: impl Fn(f64, f64, f64, &[f64]) -> f64 + Send + Sync + 'static,
@@ -178,15 +181,15 @@ impl Daughters {
     }
 
     /// Continuous distribution given by any [`PairFunction`], with the conditions of
-    /// [`invariant`](Self::invariant).
+    /// [`invariant`](Self::invariant), or those of [`new`](Self::new) if it is not invariant.
     #[must_use]
     pub fn from_function(distribution: impl PairFunction + 'static) -> Self {
         Self(Kind::Function(Box::new(distribution)))
     }
 
     /// Continuous distribution given by the number density `f(z)` of the volume fractions `z`, between
-    /// 0 and 1. The fragments must have the volume of the original particle: `∫(0,1) z f(z) dz = 1`,
-    /// with the tolerance of [`invariant`](Self::invariant).
+    /// 0 and 1. It must not be negative, and the fragments must have the volume of the original particle:
+    /// `∫(0,1) z f(z) dz = 1`, with the tolerances of [`invariant`](Self::invariant).
     #[must_use]
     pub fn self_similar(distribution: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Self {
         Self::self_similar_from_function(Invariant(distribution))
@@ -278,23 +281,27 @@ impl BreakageTerm {
             Kind::SelfSimilar(f) => {
                 let rule = GaussLegendre::new(POINTS);
                 let limits = limits(pivots.start, &pivots.volumes);
-                let volumes = pivots.volumes.iter().enumerate();
-                let all: Vec<(usize, f64, f64)> = volumes
-                    .flat_map(|(k, &parent)| {
-                        let points = points(&rule, &limits, parent).into_iter();
-                        points.map(move |(volume, weight)| (k, volume, weight / parent))
-                    })
+                let all: Vec<Vec<(f64, f64)>> = pivots
+                    .volumes
+                    .iter()
+                    .map(|&parent| points(&rule, &limits, parent))
                     .collect();
                 let fractions: Vec<f64> = all
                     .iter()
-                    .map(|(k, volume, _)| volume / pivots.volumes[*k])
+                    .zip(&pivots.volumes)
+                    .flat_map(|(points, parent)| points.iter().map(move |(v, _)| v / parent))
                     .collect();
-                let mut values = vec![0.0; all.len()];
+                let mut values = vec![0.0; fractions.len()];
                 f.evaluate(&fractions, 0.0, &[], &mut values)?;
-                for ((k, volume, weight), value) in all.into_iter().zip(values) {
-                    fragments.add(k, weight * value, volume, &pivots.assign(volume));
-                }
-                for (k, &x) in grid.centers().iter().enumerate() {
+                let mut rest = values.as_mut_slice();
+                for (k, (points, &x)) in all.iter().zip(grid.centers()).enumerate() {
+                    let (values, after) = rest.split_at_mut(points.len());
+                    rest = after;
+                    fragments.remove_negative(k, values, true);
+                    for ((volume, weight), value) in points.iter().zip(values) {
+                        let number = weight / pivots.volumes[k] * *value;
+                        fragments.add(k, number, *volume, &pivots.assign(*volume));
+                    }
                     fragments.normalize(k);
                     fragments.check(k, x)?;
                 }
@@ -348,8 +355,8 @@ impl BreakageTerm {
     /// # Errors
     ///
     /// If the length of `u` is not the number of cells, if a function fails or is not finite, or if the
-    /// fragments do not have the volume of the original particle. The fragments of particles with
-    /// frequency 0 are not checked.
+    /// fragments do not have the volume of the original particle, or have an invariant distribution with
+    /// negative values. The fragments of particles with frequency 0 are not checked.
     pub fn rates(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<Rates<'_>> {
         check_len("u", u, self.widths.len())?;
         self.update(t, y)?;
@@ -429,6 +436,8 @@ struct Fragments {
     losses: Vec<f64>,
     /// Volume of all fragments relative to that of the particle, before the normalization.
     volumes: Vec<f64>,
+    /// Whether the distribution has negative values that are an error.
+    negative: Vec<bool>,
 }
 
 impl Fragments {
@@ -439,6 +448,7 @@ impl Fragments {
             numbers: vec![0.0; n * (n + 1) / 2],
             losses: vec![0.0; n],
             volumes: vec![0.0; n],
+            negative: vec![false; n],
         }
     }
 
@@ -457,6 +467,20 @@ impl Fragments {
         self.numbers.fill(0.0);
         self.losses.fill(0.0);
         self.volumes.fill(0.0);
+        self.negative.fill(false);
+    }
+
+    /// Replace negative values of the distribution for a particle of cell `k` by 0. If the function is
+    /// invariant, and they are not due to rounding, they are an error, which is reported by `check`. The
+    /// reason for the difference is that of `check_not_negative`.
+    fn remove_negative(&mut self, k: usize, values: &mut [f64], invariant: bool) {
+        let largest = values.iter().fold(0.0, |max: f64, v| max.max(v.abs()));
+        let limit = -NEGATIVE_TOLERANCE * largest;
+        self.negative[k] = invariant && values.iter().any(|v| *v < limit);
+        // Not `max`, because NaN has to remain
+        for value in values.iter_mut().filter(|v| **v < 0.0) {
+            *value = 0.0;
+        }
     }
 
     /// Add fragments of a particle of cell `k`.
@@ -484,8 +508,14 @@ impl Fragments {
         }
     }
 
-    /// Check that the correction was small.
+    /// Check that the distribution was not negative, and that the correction was small.
     fn check(&self, k: usize, x: f64) -> Result<()> {
+        if self.negative[k] {
+            return Err(Error::invalid(
+                "daughters",
+                format!("the distribution of the fragments of a particle x = {x} is negative"),
+            ));
+        }
         let volume = self.volumes[k];
         if (volume - 1.0).abs() <= VOLUME_TOLERANCE {
             Ok(())
@@ -536,11 +566,13 @@ impl Distribution {
             self.function
                 .evaluate(&self.x1, &self.x2, t, y, &mut self.values)?;
             fragments.clear();
+            let invariant = self.function.is_invariant();
             let mut start = 0;
             for (k, &end) in self.ends.iter().enumerate() {
-                let values = &self.values[start..end];
+                let values = &mut self.values[start..end];
+                fragments.remove_negative(k, values, invariant);
                 for (point, value) in self.points[start..end].iter().zip(values) {
-                    fragments.add(k, point.weight * value, point.volume, &point.target);
+                    fragments.add(k, point.weight * *value, point.volume, &point.target);
                 }
                 fragments.normalize(k);
                 start = end;

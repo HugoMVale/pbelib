@@ -88,7 +88,8 @@ Alternatively, give the number density `d(x, xp)` of the fragments `x` of a part
 >>> pbe = pbelib.Pbe1(grid, breakage=pbelib.Breakage(1.0, uniform))
 
 In both cases, the fragments must have the same total volume as the original particle. If the
-difference is larger than 5%, there is an error:
+difference is larger than 5%, or if a distribution that does not depend on `t` or `y` is negative, there is an
+error:
 
 >>> wrong = pbelib.Invariant(lambda x, xp: 1 / xp)
 >>> pbelib.Pbe1(grid, breakage=pbelib.Breakage(1.0, wrong))
@@ -138,6 +139,9 @@ Their initial values are `y0`. They are constant, unless `dydt` gives their deri
 'condition'
 >>> print(f"{solution.t[-1]:.2f}, {solution.y[-1, 0]:.2f}")
 2.77, 0.50
+
+The function `stop` must return a number that changes sign, not a Boolean: ``t - 5`` instead of ``t > 5``.
+It can be 0 at the beginning. As long as it stays 0, the integration continues.
 
 The functions can also call the methods of the same equation. For example, ``pbe.rhs(t, u, y)`` in `dydt`
 gives the rate at which the particles take up material, including all terms.

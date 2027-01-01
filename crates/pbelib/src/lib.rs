@@ -1,4 +1,8 @@
-#![doc = include_str!("../README.md")]
+// The example needs the solver, so it is not tested without it
+#![cfg_attr(
+    any(feature = "solver", not(doctest)),
+    doc = include_str!("../README.md")
+)]
 #![forbid(unsafe_code)]
 // docs.rs shows which items need a feature
 #![cfg_attr(docsrs, feature(doc_cfg))]
