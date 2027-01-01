@@ -279,6 +279,12 @@ def test_exceptions_of_invariant_functions():
         Pbe1(grid, breakage=Breakage(1, Daughters.self_similar(failing)))
     with pytest.raises(ValueError, match="volume"):
         Pbe1(grid, breakage=Breakage(1, Invariant(lambda x, xp: 1 / xp)))
+    with pytest.raises(ValueError, match="negative"):
+        # The volume is right
+        Pbe1(
+            grid,
+            breakage=Breakage(1, Daughters.self_similar(lambda z: 2 + 40 * (z - 2 / 3))),
+        )
 
 
 def test_wrong_results():
@@ -304,6 +310,8 @@ def test_invalid_arguments():
         Pbe1(grid, breakage=Breakage("x", Daughters.uniform()))  # type: ignore
     with pytest.raises(TypeError, match="expected Growth, not Source"):
         Pbe1(grid, growth=Source(1))  # type: ignore
+    with pytest.raises(TypeError, match="expected one Flow, not list"):
+        Pbe1(grid, flow=[Flow(1), Flow(2)])  # type: ignore
     with pytest.raises(ValueError, match="'discard' or 'move'"):
         Pbe1(grid, growth=Growth(1, out_of_domain="keep"))  # type: ignore
     for order in (2, -1):

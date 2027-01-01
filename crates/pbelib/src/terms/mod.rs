@@ -234,7 +234,13 @@ impl Averages {
 /// What leaves the domain of the grid, per unit of volume of the system. It is not reduced by outflow.
 ///
 /// These are rates in the result of [`Pbe1::losses`](crate::Pbe1::losses), and totals since the initial
-/// time in [`Solution`](crate::Solution).
+/// time in [`Solution`].
+///
+#[cfg_attr(feature = "solver", doc = "[`Solution`]: crate::Solution")]
+#[cfg_attr(
+    not(feature = "solver"),
+    doc = "[`Solution`]: https://docs.rs/pbelib/latest/pbelib/struct.Solution.html"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Losses {

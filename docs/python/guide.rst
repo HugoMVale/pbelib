@@ -88,7 +88,8 @@ Alternatively, give the number density `d(x, xp)` of the fragments `x` of a part
 >>> pbe = pbelib.Pbe1(grid, breakage=pbelib.Breakage(1.0, uniform))
 
 In both cases, the fragments must have the same total volume as the original particle. If the
-difference is larger than 5%, there is an error:
+difference is larger than 5%, or if a distribution that does not depend on `t` or `y` is negative, there is an
+error:
 
 >>> wrong = pbelib.Invariant(lambda x, xp: 1 / xp)
 >>> pbelib.Pbe1(grid, breakage=pbelib.Breakage(1.0, wrong))
@@ -139,6 +140,9 @@ Their initial values are `y0`. They are constant, unless `dydt` gives their deri
 >>> print(f"{solution.t[-1]:.2f}, {solution.y[-1, 0]:.2f}")
 2.77, 0.50
 
+The function `stop` must return a number that changes sign, not a Boolean: ``t - 5`` instead of ``t > 5``.
+It can be 0 at the beginning. As long as it stays 0, the integration continues.
+
 The functions can also call the methods of the same equation. For example, ``pbe.rhs(t, u, y)`` in `dydt`
 gives the rate at which the particles take up material, including all terms.
 
@@ -147,6 +151,23 @@ nucleation rates and frequencies are therefore taken as 0. If another function i
 values, for example a fractional power, use :func:`numpy.maximum`.
 
 If the volume of the system changes, it is usually one of these variables, and is also given to `Flow`.
+
+Sudden changes
+^^^^^^^^^^^^^^
+
+The solver chooses its steps according to how fast the solution changes, so it can step over an event that is
+short compared with the whole time, without an error. `t_eval` does not prevent this, because it does not
+change the steps. If a rate is switched on or off at known times, divide the integration there. A variable of
+the environment can be the switch:
+
+>>> switched = pbelib.Pbe1(grid, source=pbelib.Source(lambda x, t, y: y[0] * np.exp(-x)))
+>>> u = grid.cell_averages(lambda x: np.exp(-x))
+>>> for tspan, active in [((0, 50), 0), ((50, 51), 1), ((51, 100), 0)]:
+...     u = switched.solve(tspan, u, y0=active).u[-1]
+>>> print(f"{grid.moment(u, 0):.2f}")
+2.00
+
+The losses in each `Solution` are those of its part.
 
 Choice of the method
 ^^^^^^^^^^^^^^^^^^^^

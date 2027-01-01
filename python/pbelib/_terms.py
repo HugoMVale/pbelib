@@ -157,9 +157,9 @@ class Daughters:
         ----------
         density : callable
             Number density ``f(z)`` of the volume fractions, between 0 and 1. It receives
-            an array. The fragments must have the volume of the original particle: the
-            integral of ``z*f(z)`` must be 1, with a tolerance of 5% for the numerical
-            integration.
+            an array. It must not be negative, and the fragments must have the volume of
+            the original particle: the integral of ``z*f(z)`` must be 1, with a tolerance
+            of 5% for the numerical integration.
 
         Returns
         -------
@@ -199,8 +199,9 @@ class Breakage:
         It is only evaluated for ``0 < x < xp``. The fragments must have the volume of the
         original particle: the integral of ``x**m * d(x, xp)`` must be ``xp**m``.
         Differences up to 5%, due to the numerical integration, are corrected; larger ones
-        are an error. Use `Invariant` if the distribution does not depend on `t` or `y`,
-        because it is much faster.
+        are an error. Negative values are taken as 0, or are an error if the distribution
+        does not depend on `t` or `y`. In that case, use `Invariant`, because it is much
+        faster.
     moment : float, default 1
         Conserved moment `m`: 1 if the internal coordinate is a mass or a volume, and 3 if
         it is a diameter.

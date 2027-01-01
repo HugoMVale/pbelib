@@ -20,6 +20,8 @@ use crate::terms::{Jacobian, Losses};
 const DEFAULT_ATOL: f64 = 1e-3;
 /// Step of the finite differences for the environment, relative to the values.
 const DIFFERENCE: f64 = 1e-7;
+const SMALL_STEPS: &str = "the steps became too small; the solution may become infinite, or the absolute \
+                           tolerances may be too small";
 
 /// Function for the derivatives of the environment variables, `dy/dt = f(t, u, y)`. A closure is
 /// converted by [`Problem::dydt`].
@@ -95,6 +97,10 @@ pub struct Problem {
 impl Problem {
     /// Define a problem by the initial and final time, and the initial cell averages of the number
     /// density. The final time must be larger than the initial time.
+    ///
+    /// The solver can step over short events, such as a source that is active only for a small part of
+    /// this time. Divide the integration at such times, see the
+    /// [guide](crate::guide#sudden-changes).
     #[must_use]
     pub fn new(tspan: (f64, f64), u0: impl Into<Vec<f64>>) -> Self {
         Self {
@@ -133,7 +139,11 @@ impl Problem {
     /// last one of the solution.
     ///
     /// The sign is checked after each step. If it changes twice in one step, this is not noticed. The
-    /// function can be 0 at the initial time.
+    /// function can be 0 at the initial time, and as long as it stays 0, the integration continues.
+    /// Afterwards, reaching 0 also counts as a change of sign.
+    ///
+    /// A condition that is true or false has no sign. For example, use `t - 5.0` instead of 0 and 1 for
+    /// `t > 5.0`.
     #[must_use]
     pub fn stop_when(self, f: impl Fn(f64, &[f64], &[f64]) -> f64 + 'static) -> Self {
         self.stop_when_function(Closure(f))
@@ -432,6 +442,8 @@ struct System<'a> {
     jacobian: Vec<f64>,
     /// Time and state for which the Jacobian is valid.
     jacobian_at: Option<(f64, Vec<f64>)>,
+    /// First sign of the stop function, or None while it has been 0 since the initial time.
+    stop_sign: Option<f64>,
     statistics: Statistics,
 }
 
@@ -448,6 +460,7 @@ impl<'a> System<'a> {
             typical: Vec::new(),
             jacobian: Vec::new(),
             jacobian_at: None,
+            stop_sign: None,
             statistics: Statistics::default(),
         };
         // This also finds errors in the functions of the user before the integration begins
@@ -519,15 +532,22 @@ impl<'a> System<'a> {
         Ok(())
     }
 
-    /// Function that changes sign if the integration has to stop.
-    fn stop(&self, s: f64, state: &[f64]) -> Result<f64> {
+    /// Function that is positive until the integration has to stop.
+    ///
+    /// The solver also stops if a function is still 0 after a step. This cannot be ignored afterwards,
+    /// because the solver does not check the final time in such a step. Therefore, the result is 1 until
+    /// the function of the user has a sign, and then relative to that sign.
+    fn stop(&mut self, s: f64, state: &[f64]) -> Result<f64> {
         let Some(function) = &self.problem.stop else {
             return Ok(1.0);
         };
         let (u, y) = self.split(state);
         let value = function.evaluate(self.time(s), u, y)?;
         check_finite("stop condition", &[value])?;
-        Ok(value)
+        if self.stop_sign.is_none() && value != 0.0 {
+            self.stop_sign = Some(value.signum());
+        }
+        Ok(self.stop_sign.map_or(1.0, |sign| sign * value))
     }
 
     /// Typical values of `u` and `y`, given the initial derivatives. They are positive.
@@ -697,9 +717,7 @@ impl<'a> Guard<'a> {
         result.map_err(|error| {
             self.failure(match error {
                 DiffsolError::OdeSolverError(OdeSolverError::StepSizeTooSmall { .. }) => {
-                    "the steps became too small; the solution may become infinite, or the absolute \
-                     tolerances may be too small"
-                        .into()
+                    SMALL_STEPS.into()
                 }
                 DiffsolError::OdeSolverError(OdeSolverError::TooManyErrorTestFailures {
                     ..
@@ -790,6 +808,9 @@ impl Pbe1 {
         let mut equations = guard.check(equations)?;
         // `integrate` counts the steps
         equations.ode_options.max_number_timesteps = usize::MAX;
+        // The default is absolute, and too large for the first steps of a long integration. Its purpose is
+        // that every step advances the time, which is checked by `integrate`
+        equations.ode_options.min_timestep = f64::MIN_POSITIVE;
         let solution = Solution {
             grid,
             times: Vec::new(),
@@ -849,7 +870,11 @@ where
             OdeSolverStopReason::TstopReached => 1.0,
             OdeSolverStopReason::InternalTimestep => solver.state().t,
         };
-        guard.time.set(reached);
+        let previous = guard.time.replace(reached);
+        let small = reached - previous < f64::EPSILON * reached;
+        if small && matches!(reason, OdeSolverStopReason::InternalTimestep) {
+            return Err(guard.failure(SMALL_STEPS.into()));
+        }
         let time = guard.system.borrow().time(reached);
         let store = |solution: &mut Solution, t: f64, s: f64| -> Result<()> {
             let state = guard.check(solver.interpolate(s))?;
@@ -857,7 +882,8 @@ where
             Ok(())
         };
         while let Some(t) = times.next_if(|t| completed || *t <= time) {
-            store(&mut solution, t, normalized(t).min(reached))?;
+            // Rounding can give a time outside the step, where the solver does not interpolate
+            store(&mut solution, t, normalized(t).max(previous).min(reached))?;
         }
         if (problem.times.is_none() || condition) && solution.times.last() != Some(&time) {
             store(&mut solution, time, reached)?;

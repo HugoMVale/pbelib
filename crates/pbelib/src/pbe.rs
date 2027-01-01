@@ -20,7 +20,7 @@ use crate::terms::{
 ///
 /// - **Embedded**: [`rhs`](Self::rhs) gives the right-hand side, and [`jacobian`](Self::jacobian) its
 ///   derivatives, for use with any ODE or nonlinear solver.
-/// - **Standalone**: [`solve`](Self::solve) integrates the equation. This requires the feature `solver`,
+/// - **Standalone**: [`solve`] integrates the equation. This requires the feature `solver`,
 ///   which is enabled by default.
 ///
 /// # Examples
@@ -45,6 +45,12 @@ use crate::terms::{
 /// }
 /// # Ok::<(), pbelib::Error>(())
 /// ```
+///
+#[cfg_attr(feature = "solver", doc = "[`solve`]: Self::solve")]
+#[cfg_attr(
+    not(feature = "solver"),
+    doc = "[`solve`]: https://docs.rs/pbelib/latest/pbelib/struct.Pbe1.html#method.solve"
+)]
 #[derive(Debug)]
 pub struct Pbe1 {
     grid: Grid1,

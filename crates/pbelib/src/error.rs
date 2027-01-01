@@ -65,7 +65,7 @@ impl fmt::Display for Error {
                 write!(f, "`{name}` is not finite at index {index}")
             }
             Self::Integration { t, reason } => {
-                write!(f, "the integration failed at t = {t}: {reason}")
+                write!(f, "the integration failed at t = {t:?}: {reason}")
             }
             Self::Function(source) => write!(f, "a function of the user failed: {source}"),
         }
@@ -125,6 +125,13 @@ mod tests {
                     reason: "boom".into(),
                 },
                 "the integration failed at t = 1.5: boom",
+            ),
+            (
+                Error::Integration {
+                    t: 1.5e-11,
+                    reason: "boom".into(),
+                },
+                "the integration failed at t = 1.5e-11: boom",
             ),
             (
                 Error::Function("boom".into()),

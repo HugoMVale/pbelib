@@ -142,7 +142,8 @@ let parabolic = Daughters::self_similar(|z| 12.0 * z * (1.0 - z));
 let uniform = Daughters::invariant(|_x, parent| 2.0 / parent);
 ```
 
-The fragments must have the same total volume as the original particle. A difference of more than 5% is an error.
+The fragments must have the same total volume as the original particle. A difference of more than 5% is an error,
+and so are negative values of a distribution that does not depend on `t` or `y`.
 
 ## Particles outside the grid
 
@@ -212,10 +213,41 @@ assert!((solution.y(last)[0] - 0.5).abs() < 1e-3);
 # Ok::<(), pbelib::Error>(())
 ```
 
+The closure of [`Problem::stop_when`] must return a number that changes sign, such as `t - 5.0`. It can be 0 at the
+beginning. As long as it stays 0, the integration continues.
+
 To return an error instead of a panic, implement [`EnvironmentFunction`] or [`StopFunction`], and use
 [`Problem::dydt_from_function`] or [`Problem::stop_when_function`].
 
 If the volume of the system changes, it is usually one of these variables, and is also given to [`Flow`].
+
+## Sudden changes
+
+The solver chooses its steps according to how fast the solution changes, so it can step over an event that is short
+compared with the whole time, without an error. [`Problem::times`] does not prevent this, because it does not change
+the steps. If a rate is switched on or off at known times, divide the integration there. A variable of the
+environment can be the switch:
+
+```
+use pbelib::terms::Source;
+use pbelib::{Grid1, Options, Pbe1, Problem};
+
+let grid = Grid1::linear(0.0, 10.0, 100)?;
+let mut pbe = Pbe1::builder(grid.clone())
+    .source(Source::new(|x, _t, y| y[0] * (-x).exp()))
+    .build()?;
+
+// The source is active only for 50 < t < 51
+let mut u = grid.cell_averages(|x| (-x).exp())?;
+for (start, end, active) in [(0.0, 50.0, 0.0), (50.0, 51.0, 1.0), (51.0, 100.0, 0.0)] {
+    let solution = pbe.solve(&Problem::new((start, end), u).y0([active]), &Options::default())?;
+    u = solution.u(solution.len() - 1).to_vec();
+}
+assert!((grid.moment(&u, 0.0)? - 2.0).abs() < 1e-3);
+# Ok::<(), pbelib::Error>(())
+```
+
+The losses in each [`Solution`] are those of its part.
 
 ## Choice of the method
 
@@ -327,10 +359,12 @@ There are two independent errors, and the largest one decides:
 [`Problem`]: crate::Problem
 [`Problem::dydt`]: crate::Problem::dydt
 [`Problem::dydt_from_function`]: crate::Problem::dydt_from_function
+[`Problem::stop_when`]: crate::Problem::stop_when
 [`Problem::stop_when_function`]: crate::Problem::stop_when_function
 [`Problem::times`]: crate::Problem::times
 [`Problem::y0`]: crate::Problem::y0
 [`RateFunction`]: crate::function::RateFunction
+[`Solution`]: crate::Solution
 [`Solution::losses`]: crate::Solution::losses
 [`Solution::statistics`]: crate::Solution::statistics
 [`Source`]: crate::terms::Source

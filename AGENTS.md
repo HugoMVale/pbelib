@@ -33,6 +33,7 @@
 ```sh
 uv sync                      # also compiles the native module; add `--group docs` for the site
 cargo test --workspace
+cargo test --package pbelib --no-default-features    # only the embedded mode
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 uv run pytest

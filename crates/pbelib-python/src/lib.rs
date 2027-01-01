@@ -37,6 +37,25 @@ fn to_python(error: pbelib::Error) -> PyErr {
     }
 }
 
+/// Convert an error of `solve`, where the times have another name in Python.
+fn solve_error(error: pbelib::Error) -> PyErr {
+    const TIMES: &str = "t_eval";
+    to_python(match error {
+        pbelib::Error::InvalidArgument {
+            name: "times",
+            reason,
+        } => pbelib::Error::InvalidArgument {
+            name: TIMES,
+            reason,
+        },
+        pbelib::Error::NotFinite {
+            name: "times",
+            index,
+        } => pbelib::Error::NotFinite { name: TIMES, index },
+        error => error,
+    })
+}
+
 fn rule(keep: bool) -> OutOfDomain {
     if keep {
         OutOfDomain::Move
@@ -240,7 +259,7 @@ impl Pbe1 {
             }
             pbe.solve(&problem, &options)
         });
-        let solution = solution.map_err(to_python)?;
+        let solution = solution.map_err(solve_error)?;
 
         let (mut u, mut y) = (Vec::new(), Vec::new());
         for i in 0..solution.len() {

@@ -163,14 +163,15 @@ class Pbe1:
         flow: Flow | None = None,
     ):
         self._grid = grid
-        flows = _list(flow, Flow)
+        if flow is not None and not isinstance(flow, Flow):
+            raise TypeError(f"expected one Flow, not {type(flow).__name__}")
         self._definition = (
             grid._native,
             _list(aggregation, Aggregation),
             _list(breakage, Breakage),
             _list(growth, Growth),
             _list(source, Source),
-            flows[0] if flows else None,
+            None if flow is None else flow._native(),
         )
         # A native object can only do one calculation at a time. Another one is needed for
         # several threads, or if a function given to `solve` uses this equation
@@ -277,7 +278,9 @@ class Pbe1:
         Parameters
         ----------
         tspan : tuple of float
-            Initial and final time.
+            Initial and final time. The solver can step over short events, such as a
+            source that is active only for a small part of this time. Divide the
+            integration at such times.
         u0 : array_like
             Initial cell averages of the number density, see `Grid1.cell_averages`.
         y0 : array_like, optional
@@ -290,7 +293,9 @@ class Pbe1:
         stop : callable, optional
             Function ``f(t, u, y)`` that stops the integration when it changes sign. The
             sign is checked after each step; if it changes twice in one step, this is not
-            noticed. The function can be 0 at the initial time.
+            noticed. The function can be 0 at the initial time, and as long as it stays 0,
+            the integration continues. Afterwards, reaching 0 also counts as a change of
+            sign. Return a number, not a Boolean: ``t - 5`` instead of ``t > 5``.
         method : {'bdf', 'tsit45'}
             Implicit method of variable order, suitable for all problems, or explicit
             Runge-Kutta method of order 5. The latter is several times faster if the
@@ -322,6 +327,8 @@ class Pbe1:
             If the solver cannot continue, or the maximum number of steps is reached.
         ValueError
             If an argument is not valid, or the result of a function is not finite.
+        TypeError
+            If `stop` returns a Boolean.
 
         Examples
         --------
@@ -358,6 +365,19 @@ class Pbe1:
                     raise ValueError(f"`dydt` must return {len(y)} values, not a number")
                 return results("derivatives of y", values, y.shape)
 
+        condition_value = None
+        if stop is not None:
+            condition_function = stop
+
+            def condition_value(t, u, y):
+                value = condition_function(t, u, y)
+                if np.asarray(value).dtype == np.bool_:
+                    raise TypeError(
+                        "`stop` must return a number that changes sign, not a Boolean; "
+                        "for example, `t - 5` instead of `t > 5`"
+                    )
+                return value
+
         with self._native() as core:
             t, u, y, losses, condition, statistics = core.solve(
                 (start, end),
@@ -365,7 +385,7 @@ class Pbe1:
                 y,
                 derivatives,
                 None if t_eval is None else vector("t_eval", t_eval),
-                stop,
+                condition_value,
                 method == "tsit45",
                 rtol,
                 atol_u,
