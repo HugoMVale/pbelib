@@ -2,7 +2,8 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M9 is in review. Afterwards, Hugo publishes version 0.1, see [RELEASE.md](RELEASE.md).
+**Current state:** all code of version 0.1 is merged, but nothing is published yet. The remaining steps are
+Hugo's: see [M9](#m9-release-01) and [RELEASE.md](RELEASE.md).
 
 ## How it works
 
@@ -25,7 +26,7 @@ This file is the single place where progress is tracked. The design is in [desig
 | M6 Standalone mode | M5 | done |
 | M7 Python | M6 | done |
 | M8 Documentation | M7 | done |
-| M9 Release 0.1 | M8 | in review |
+| M9 Release 0.1 | M8 | merged, not published |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -116,7 +117,9 @@ test.
 
 - [x] Review of the whole code
 - [x] Release workflow: wheels, crates.io, PyPI; started by hand
-- [ ] Hugo: trusted publishing on PyPI and crates.io
+- [ ] Hugo: first version of the crate published by hand, then trusted publishing on crates.io
+- [ ] Hugo: trusted publishing on PyPI (pending publisher)
+- [ ] Hugo: workflow *Release* started with *publish*; it publishes on PyPI and creates the release on GitHub
 
 **Done when** Hugo approves, and the package is published.
 
