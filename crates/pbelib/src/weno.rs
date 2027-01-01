@@ -1,5 +1,4 @@
-//! Weighted essentially non-oscillatory (WENO) reconstruction, ported from
-//! [HR-WENO](https://github.com/HugoMVale/HR-WENO) 0.2.0.
+//! Weighted essentially non-oscillatory (WENO) reconstruction.
 //!
 //! Source: Shu (1997), ICASE report 97-65, also published as <https://doi.org/10.1007/BFb0096355>. The
 //! numbers of equations refer to the report.
@@ -26,16 +25,13 @@ type Constants = [[f64; 3]; 4];
 /// because the linear weights and the smoothness indicators are those of a uniform grid.
 ///
 /// In the `k - 1` cells next to the limits of the grid, only the candidate stencils inside the grid are
-/// used, and the order is at least `k`. HR-WENO takes the function to be constant beyond the grid, which
-/// reduces the order to 1. However, a single stencil cannot avoid a discontinuity, so the caller must
-/// limit the values in these cells.
+/// used, and the order is at least `k`. Taking the function to be constant beyond the grid would reduce the
+/// order to 1. However, a single stencil cannot avoid a discontinuity, so the caller must limit the values
+/// in these cells.
 #[derive(Clone, Debug)]
 pub(crate) struct Weno {
     k: usize,
     constants: Vec<Constants>,
-    /// Smoothing factor that does not depend on the values, and stencils beyond the grid.
-    #[cfg(test)]
-    as_hrweno: bool,
 }
 
 impl Weno {
@@ -45,15 +41,7 @@ impl Weno {
         Self {
             k,
             constants: constants(edges, k),
-            #[cfg(test)]
-            as_hrweno: false,
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn like_hrweno(mut self) -> Self {
-        self.as_hrweno = true;
-        self
     }
 
     /// Compute the values at the left and right edges of cell `i`, inside the cell.
@@ -66,43 +54,33 @@ impl Weno {
         }
         let n = self.constants.len() - 1;
         // Without enough cells for one stencil, the function is constant beyond the grid
-        #[allow(unused_mut)]
-        let mut only_inside = n >= self.k;
-        #[cfg(test)]
-        {
-            only_inside &= !self.as_hrweno;
-        }
+        let only_inside = n >= self.k;
         // Whether the stencil that begins r cells before this one can be used
         let used = |r: usize| !only_inside || (i >= r && i - r + self.k <= n);
         let c = &self.constants[i..=i + 1];
         if self.k == 2 {
-            let scale = self.scale(&v[1..4]);
+            let scale = scale(&v[1..4]);
             third_order(v, &c[0], &c[1], scale, [used(0), used(1)])
         } else {
-            let scale = self.scale(v);
+            let scale = scale(v);
             fifth_order(v, &c[0], &c[1], scale, [used(0), used(1), used(2)])
         }
     }
+}
 
-    /// Smoothing factor, and the scale of the squares of the values.
-    ///
-    /// HR-WENO uses a constant. Here it is proportional to the squares of the values of the stencil, so
-    /// that the result does not depend on the units, and distributions with values of very different
-    /// magnitude have no oscillations in the cells with small values.
-    #[cfg_attr(not(test), allow(clippy::unused_self))]
-    fn scale<T: Scalar>(&self, v: &[T]) -> T {
-        let one = T::constant(1.0);
-        #[cfg(test)]
-        if self.as_hrweno {
-            return one;
-        }
-        let sum = v.iter().fold(T::constant(0.0), |sum, &v| sum + v * v);
-        let mean = sum * (1.0 / v.len() as f64);
-        if mean.value() >= MIN_MEAN_SQUARE {
-            one / mean
-        } else {
-            one
-        }
+/// Scale of the squares of the values, for the smoothing factor.
+///
+/// The factor is proportional to the squares of the values of the stencil, instead of a constant, so that
+/// the result does not depend on the units, and distributions with values of very different magnitude
+/// have no oscillations in the cells with small values.
+fn scale<T: Scalar>(v: &[T]) -> T {
+    let one = T::constant(1.0);
+    let sum = v.iter().fold(T::constant(0.0), |sum, &v| sum + v * v);
+    let mean = sum * (1.0 / v.len() as f64);
+    if mean.value() >= MIN_MEAN_SQUARE {
+        one / mean
+    } else {
+        one
     }
 }
 
@@ -231,42 +209,12 @@ fn lagrange_slope(nodes: &[f64], m: usize, x: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::Grid1;
-    use serde_json::Value;
-
-    fn array(value: &Value) -> Vec<f64> {
-        let values = value.as_array().unwrap();
-        values.iter().map(|v| v.as_f64().unwrap()).collect()
-    }
 
     fn run(weno: &Weno, v: &[f64]) -> (Vec<f64>, Vec<f64>) {
         let n = v.len();
         (0..n)
             .map(|i| weno.edges(i, &std::array::from_fn(|j| v[window_index(i, j, n)])))
             .unzip()
-    }
-
-    /// Same results as HR-WENO 0.2.0, for all grids and orders. Error 16 of pbepack is due to an older
-    /// version.
-    #[test]
-    fn comparison_with_hrweno() {
-        let data: Value = serde_json::from_str(include_str!("../tests/data/pbepack.json")).unwrap();
-        let cases = data["weno"].as_array().unwrap();
-        assert_eq!(cases.len(), 12);
-        for case in cases {
-            let name = case["grid"].as_str().unwrap();
-            let k = usize::try_from(case["k"].as_u64().unwrap()).unwrap();
-            let edges = array(&data["grids"][name]["edges"]);
-            let weno = Weno::new(&edges, k).like_hrweno();
-            let (left, right) = run(&weno, &array(&case["u"]));
-            for (actual, key) in [(left, "left"), (right, "right")] {
-                for (i, (a, e)) in actual.iter().zip(array(&case[key])).enumerate() {
-                    assert!(
-                        (a - e).abs() < 1e-12,
-                        "{name}, k = {k}, {key} {i}: {a} != {e}"
-                    );
-                }
-            }
-        }
     }
 
     /// Largest relative error at the edges of some cells.
@@ -297,20 +245,75 @@ mod tests {
         }
     }
 
-    /// Parabolas are exact on any grid, because all candidate stencils are.
+    /// Polynomials of degree `k - 1` are exact on any grid, because all candidate stencils are.
     #[test]
-    fn exact_for_parabolas() {
+    fn exact_for_polynomials() {
         let edges = [0.0, 1.0, 1.5, 4.0, 4.1, 7.0, 9.0, 9.5, 12.0];
-        let f = |x: f64| 1.0 + x * x;
-        let v = Grid1::from_edges(edges).unwrap().cell_averages(f).unwrap();
-        let (left, right) = run(&Weno::new(&edges, 3), &v);
-        for i in 0..8 {
-            assert!((left[i] / f(edges[i]) - 1.0).abs() < 1e-12);
-            assert!((right[i] / f(edges[i + 1]) - 1.0).abs() < 1e-12);
+        let polynomials: [fn(f64) -> f64; 3] = [|_| 2.0, |x| 1.0 + x, |x| 1.0 + x * x];
+        for (k, f) in (1..=3).zip(polynomials) {
+            let v = Grid1::from_edges(edges).unwrap().cell_averages(f).unwrap();
+            let (left, right) = run(&Weno::new(&edges, k), &v);
+            for i in 0..8 {
+                assert!((left[i] / f(edges[i]) - 1.0).abs() < 1e-12);
+                assert!((right[i] / f(edges[i + 1]) - 1.0).abs() < 1e-12);
+            }
         }
     }
 
-    /// Error 7 of pbepack: the result depended on the magnitude of the values.
+    /// The values for cells of width 1 are those of the definition: a mean of the polynomials with the given
+    /// averages, with weights that decrease with the integrals of the squares of their derivatives
+    /// (equations 2.58-2.61).
+    #[test]
+    fn definition_for_equal_cells() {
+        // Averages with a different smoothness in each stencil; the cell is the one in the middle
+        let v = [1.0, 1.7, 2.0, 3.5, 2.6];
+        let edges: Vec<f64> = (0..=5).map(f64::from).collect();
+        let eps = |v: &[f64]| EPS * v.iter().map(|v| v * v).sum::<f64>() / v.len() as f64;
+        let mean = |candidates: &[(f64, f64)]| {
+            let total: f64 = candidates.iter().map(|(weight, _)| weight).sum();
+            candidates.iter().map(|(w, value)| w * value).sum::<f64>() / total
+        };
+        // Value of a + b x + c x^2 at the right edge, x = 1/2, where x = 0 is the center of the cell
+        let candidate = |d: f64, eps: f64, [a, b, c]: [f64; 3]| {
+            // Integrals of (b + 2 c x)^2 and (2 c)^2 over the cell
+            let beta = b * b + c * c / 3.0 + 4.0 * c * c;
+            (d / (eps + beta).powi(2), a + b / 2.0 + c / 4.0)
+        };
+
+        let line = |slope: f64| [v[2], slope, 0.0];
+        let expected = mean(&[
+            candidate(2.0 / 3.0, eps(&v[1..4]), line(v[3] - v[2])),
+            candidate(1.0 / 3.0, eps(&v[1..4]), line(v[2] - v[1])),
+        ]);
+        let actual = run(&Weno::new(&edges, 2), &v).1[2];
+        assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
+
+        // Parabola for the cells j - 1, j and j + 1
+        let parabola = |j: usize| {
+            let c = ((v[j + 1] - v[j]) - (v[j] - v[j - 1])) / 2.0;
+            let slope = (v[j + 1] - v[j - 1]) / 2.0;
+            let b = slope + 2.0 * c * (2.0 - j as f64);
+            // The average over the cell is v[2]
+            [v[2] - c / 12.0, b, c]
+        };
+        let expected = mean(&[
+            candidate(0.3, eps(&v), parabola(3)),
+            candidate(0.6, eps(&v), parabola(2)),
+            candidate(0.1, eps(&v), parabola(1)),
+        ]);
+        let actual = run(&Weno::new(&edges, 3), &v).1[2];
+        assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
+
+        // The left edge is the right one of the mirrored values
+        let mirrored: Vec<f64> = v.iter().rev().copied().collect();
+        for k in [2, 3] {
+            let weno = Weno::new(&edges, k);
+            let (left, right) = (run(&weno, &v).0[2], run(&weno, &mirrored).1[2]);
+            assert!((left - right).abs() < 1e-12, "k = {k}: {left} != {right}");
+        }
+    }
+
+    /// The result does not depend on the magnitude of the values.
     #[test]
     fn independent_of_the_magnitude() {
         let edges: Vec<f64> = (0..=20).map(f64::from).collect();

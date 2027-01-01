@@ -58,8 +58,7 @@ fn balance_of_particles() {
     }
 }
 
-/// Error 5 of pbepack: with negative growth, particles entered at the upper limit. Error 6: they did not
-/// leave at the lower limit.
+/// With negative growth, no particles enter at the upper limit, and they leave at the lower limit.
 #[test]
 fn limits_of_the_grid() {
     let grid = Grid1::linear(0.0, 1.0, 10).unwrap();
@@ -87,7 +86,7 @@ fn limits_of_the_grid() {
     }
 }
 
-/// Error 7 of pbepack: oscillations if the density is small, here only in a part of the grid.
+/// No oscillations if the density is small, here only in a part of the grid.
 #[test]
 fn no_oscillations() {
     let grid = Grid1::linear(0.0, 10.0, 200).unwrap();
@@ -209,8 +208,8 @@ fn crystallizer() {
             .unwrap();
         error(&grid, &u, &exact)
     });
-    // At least third order. With the reconstruction of HR-WENO the last error is 5e-3, because it has
-    // order 1 next to the limits
+    // At least third order. With a constant function beyond the grid, the last error would be 5e-3,
+    // because the order would be 1 next to the limits
     assert!(errors[2] < 2e-5, "{errors:?}");
     assert!(
         errors[0] / errors[1] > 8.0 && errors[1] / errors[2] > 8.0,

@@ -52,7 +52,7 @@ fn conservation() {
     }
 }
 
-/// Error 4 of pbepack: particles in the upper half of the last cell lost part of their mass.
+/// Particles in the upper half of the last cell keep all their mass.
 #[test]
 fn particles_at_the_end_of_the_grid() {
     // Pivots 0.5, 1.5 and 2.5; the pairs (0, 2) and (1, 1) form particles of 3, the end of the grid

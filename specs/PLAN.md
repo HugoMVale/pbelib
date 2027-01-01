@@ -120,7 +120,7 @@ test.
 
 - [x] Review of the whole code
 - [x] Release workflow: wheels, crates.io, PyPI; started by hand
-- [x] Corrections after the [audit](AUDIT-0.1.0.md), findings 1 to 8, 11 and 12
+- [x] Corrections after the [audit](AUDIT-0.1.0.md), findings 1 to 8 and 10 to 12
 - [ ] Hugo: workflow *Release* without *publish*, green for the commit to publish
 - [ ] Hugo: first version of the crate published by hand from that commit, then trusted publishing on crates.io
 - [ ] Hugo: trusted publishing on PyPI (pending publisher)
@@ -200,3 +200,4 @@ code in both guides is tested.
 | 2027-01-01 | Negative values of a fragment distribution are an error if it is invariant, and otherwise taken as 0, as for frequencies |
 | 2027-01-01 | The smallest step of the solver is relative to the time reached, not to the whole time, so long integrations work |
 | 2027-01-01 | No option for the largest step yet; the guides explain how to divide the integration at sudden changes |
+| 2027-01-01 | The comparisons with pbepack and HR-WENO, their data and the Fortran program are removed. They were useful during the development; analytical solutions and conservation laws now cover the same code |

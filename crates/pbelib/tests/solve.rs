@@ -150,7 +150,7 @@ fn losses_by_growth() {
     }
 }
 
-/// Error 9 of pbepack: without `dydt`, the environment is constant.
+/// Without `dydt`, the environment is constant.
 #[test]
 fn constant_environment() {
     let grid = Grid1::linear(0.0, 1.0, 1).unwrap();
@@ -168,8 +168,8 @@ fn constant_environment() {
     }
 }
 
-/// Error 11 of pbepack: the environment can depend on `u`. A solute is consumed by growth, such that the
-/// mass of both is constant. The number of particles is constant, so the solution is logistic.
+/// The environment can depend on `u`. A solute is consumed by growth, such that the mass of both is
+/// constant. The number of particles is constant, so the solution is logistic.
 #[test]
 fn coupled_environment() {
     let grid = Grid1::linear(0.0, 5.0, 100).unwrap();
@@ -197,8 +197,8 @@ fn coupled_environment() {
     }
 }
 
-/// Error 13 of pbepack: the tolerances depended on the units. The same problem in other units of density
-/// and time has the same solution, with the same number of steps.
+/// The tolerances do not depend on the units. The same problem in other units of density and time has
+/// the same solution, with the same number of steps.
 #[test]
 fn units() {
     let grid = Grid1::logarithmic(1e-3, 30.0, 40).unwrap();

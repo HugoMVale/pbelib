@@ -73,17 +73,3 @@ fn main() -> pbelib::Result<()> {
     Ok(())
 }
 ```
-
-## Methods
-
-- Aggregation and breakage: fixed pivot method of
-  [Kumar & Ramkrishna (1996)](https://doi.org/10.1016/0009-2509%2896%2988489-2).
-- Growth: finite volumes with WENO reconstruction, as in
-  [HR-WENO](https://github.com/HugoMVale/HR-WENO).
-
-The library is the successor of [pbepack](https://github.com/HugoMVale/pbepack), written in Fortran.
-The [design](https://github.com/HugoMVale/pbelib/blob/main/specs/design.md) lists the errors of pbepack that are corrected here.
-
-## License
-
-MIT

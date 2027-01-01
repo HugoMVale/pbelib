@@ -1,6 +1,0 @@
-# Generates the reference data of the Rust tests with pbepack and HR-WENO. See app/main.f90.
-name = "reference"
-
-[dependencies]
-pbepack = { git = "https://github.com/HugoMVale/pbepack", rev = "6d4cef3d95bd2398aaefc7d91eece646e67d4fbd" }
-hrweno = { git = "https://github.com/HugoMVale/HR-WENO", tag = "v0.2.0" }
