@@ -26,8 +26,12 @@ pbe.rhs(0.0, &u0, &[], &mut dudt)?;
 # Ok::<(), pbelib::Error>(())
 ```
 
-The [documentation](https://hugomvale.github.io/pbelib/) describes the methods, and also the Python
-bindings.
+## Documentation
+
+- [User guide](https://docs.rs/pbelib/latest/pbelib/guide/): grids, terms, closures, and both modes.
+- [Theory](https://hugomvale.github.io/pbelib/theory.html) and
+  [benchmarks](https://hugomvale.github.io/pbelib/benchmarks.html), on the site of the library.
+- [Python package](https://hugomvale.github.io/pbelib/python/), with the same functions.
 
 ## Features
 

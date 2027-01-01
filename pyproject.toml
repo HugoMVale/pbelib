@@ -39,7 +39,7 @@ dev = [
     "ruff>=0.17.1",
     "scipy>=1.13",
 ]
-docs = ["numpydoc>=1.8", "pydata-sphinx-theme>=0.16", "sphinx>=8.1"]
+docs = ["numpydoc>=1.8", "pydata-sphinx-theme>=0.16", "sphinx>=8.1", "sphinx-design>=0.6"]
 
 [tool.uv]
 default-groups = ["dev"]
@@ -68,7 +68,7 @@ xfail_strict = true
 filterwarnings = ["error"]
 
 [tool.pyrefly]
-project-includes = ["python", "tests/python", "examples", "benchmarks"]
+project-includes = ["python", "tests/python", "examples", "benchmarks", "docs"]
 search-path = ["python", "tests/python"]
 
 [tool.coverage.run]

@@ -3,7 +3,7 @@ Benchmarks
 
 .. currentmodule:: pbelib
 
-The times were measured on one core of an Intel Core i5-8400 (2017). To repeat the measurements, run
+The times are those of calls from Python, and were measured on one core of an Intel Core i5-8400 (2017). To repeat the measurements, run
 ``benchmarks/run.py`` in the repository.
 
 Accuracy of the grid

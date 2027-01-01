@@ -8,4 +8,4 @@ First version.
   sources, inflow and outflow.
 - Standalone mode (`solve`), with variables of the environment and a stop condition; embedded mode
   (`rhs`, `jacobian`) for other solvers.
-- Rust library, and Python package with the same functions.
+- Rust library, and Python package with the same functions. Each has its own user guide.

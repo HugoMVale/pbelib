@@ -26,13 +26,35 @@ def test_docstrings(name: str):
 def test_guide():
     """The examples of the user guide give the results that they show."""
     result = doctest.testfile(
-        str(ROOT / "docs/guide.rst"),
+        str(ROOT / "docs/python/guide.rst"),
         module_relative=False,
         optionflags=doctest.ELLIPSIS,
         encoding="utf-8",
     )
     assert result.failed == 0
     assert result.attempted > 0
+
+
+def code(path: str, language: str) -> str:
+    """First example in a language in a Markdown file."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    return text.split(f"```{language}\n", 1)[1].split("```", 1)[0]
+
+
+def test_readme_python():
+    """The Python example of the README works, and both modes agree."""
+    variables: dict[str, Any] = {}
+    exec(code("README.md", "python"), variables)
+    grid, solution, result = (variables[key] for key in ("grid", "solution", "result"))
+    assert result.success
+    assert_allclose(grid.moment(result.y[:, -1], 0), solution.moment(0)[-1], rtol=1e-2)
+
+
+def test_readme_rust():
+    """The Rust example is that of the crate, which is tested by `cargo test`."""
+    tested = code("crates/pbelib/README.md", "rust").splitlines(keepends=True)
+    visible = "".join(line for line in tested if not line.startswith("# "))
+    assert code("README.md", "rust") == visible
 
 
 def run(name: str) -> dict[str, Any]:

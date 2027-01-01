@@ -14,6 +14,7 @@ extensions = [
     "sphinx.ext.mathjax",
     "matplotlib.sphinxext.plot_directive",
     "numpydoc",
+    "sphinx_design",
 ]
 exclude_patterns = ["_build"]
 
@@ -47,4 +48,10 @@ html_theme_options = {
     "github_url": "https://github.com/HugoMVale/pbelib",
     "show_toc_level": 2,
 }
-html_sidebars = {"**": ["sidebar-nav-bs"]}
+# These pages have no others below them
+html_sidebars = {
+    "**": ["sidebar-nav-bs"],
+    "rust": [],
+    "theory": [],
+    "benchmarks": [],
+}

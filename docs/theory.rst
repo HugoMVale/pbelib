@@ -1,8 +1,6 @@
 Theory
 ======
 
-.. currentmodule:: pbelib
-
 Equation
 --------
 
@@ -77,8 +75,8 @@ reconstructed from the cell averages by a weighted essentially non-oscillatory (
 (:doi:`10.1007/BFb0096355`), which combines several polynomials and avoids those that cross a
 discontinuity.
 
-- The order is 5 for smooth distributions on uniform grids. It decreases to 3 on irregular grids. With
-  the parameter `order`, it can be reduced.
+- The order is 5 for smooth distributions on uniform grids. It decreases to 3 on irregular grids. It can
+  also be reduced by the user.
 - Next to the limits of the grid, only polynomials inside the grid are used, with a limiter that prevents
   oscillations.
 - The nucleation rate :math:`B(t, y)` is a flux into the first cell. Otherwise, no particles enter through
@@ -97,14 +95,14 @@ number density.
 Jacobian
 --------
 
-`Pbe1.jacobian` gives the derivatives :math:`\partial \dot u_i / \partial u_j` without finite differences.
+The Jacobian has the derivatives :math:`\partial \dot u_i / \partial u_j` and is computed without finite differences.
 Aggregation is quadratic in :math:`u`, and breakage and flow are linear, so their derivatives are simple.
 Those of growth are computed by automatic differentiation of the WENO method.
 
 Integration in time
 -------------------
 
-`Pbe1.solve` uses the solvers of `diffsol <https://github.com/martinjrobins/diffsol>`_: an implicit method of
+The standalone mode uses the solvers of `diffsol <https://github.com/martinjrobins/diffsol>`_: an implicit method of
 variable order (BDF), and an explicit Runge-Kutta method of order 5 (Tsitouras). Both choose their
 steps according to the tolerances.
 
