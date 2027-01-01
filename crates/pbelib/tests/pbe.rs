@@ -341,12 +341,43 @@ fn negative_frequencies() {
     assert_eq!(jacobian, [0.0; 16]);
     build(1.0).rhs(0.0, &u, &[], &mut dudt).unwrap();
     assert_ne!(dudt, [0.0; 4]);
+}
 
-    let builder = || Pbe1::builder(Grid1::linear(0.0, 1.0, 4).unwrap());
-    let frequency = Invariant(|_: f64| -1.0);
-    let breakage = Breakage::from_function(frequency, Daughters::uniform());
-    assert!(builder().breakage(breakage).build().is_err());
-    let aggregation = Aggregation::from_kernel(pbelib::kernels::constant(-1.0));
-    let mut pbe = builder().aggregation(aggregation).build().unwrap();
-    assert!(pbe.rhs(0.0, &u, &[], &mut dudt).is_err());
+/// Errors of functions that do not depend on `t` or `y` are found when the equation is built.
+#[test]
+fn invariant_functions_are_checked_early() {
+    type Add = fn(Pbe1Builder, f64) -> Pbe1Builder;
+    let terms: [(&str, bool, Add); 6] = [
+        ("aggregation frequency", false, |b, v| {
+            b.aggregation(Aggregation::from_kernel(pbelib::kernels::constant(v)))
+        }),
+        ("breakage frequency", false, |b, v| {
+            let frequency = Invariant(move |_: f64| v);
+            b.breakage(Breakage::from_function(frequency, Daughters::uniform()))
+        }),
+        ("growth rate", true, |b, v| {
+            b.growth(Growth::from_function(Invariant(move |_: f64| v)))
+        }),
+        ("nucleation rate", false, |b, v| {
+            let growth = Growth::new(|_, _, _| 1.0);
+            b.growth(growth.nucleation_from_function(Invariant(move |_: f64| v)))
+        }),
+        ("source rate", true, |b, v| {
+            b.source(Source::from_function(Invariant(move |_: f64| v)))
+        }),
+        ("inlet density", true, |b, v| {
+            let flow = Flow::new(|_, _| FlowState::new(1.0, 1.0, 1.0));
+            b.flow(flow.inlet_from_function(Invariant(move |_: f64| v)))
+        }),
+    ];
+    for (name, can_be_negative, add) in terms {
+        let build = |value| {
+            let grid = Grid1::linear(0.0, 1.0, 4).unwrap();
+            add(Pbe1::builder(grid), value).build()
+        };
+        assert!(build(1.0).is_ok(), "{name}");
+        assert_eq!(build(-1.0).is_ok(), can_be_negative, "{name}");
+        let error = build(f64::NAN).unwrap_err().to_string();
+        assert!(error.contains(name), "{error}");
+    }
 }

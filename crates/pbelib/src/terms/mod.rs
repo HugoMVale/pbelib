@@ -204,6 +204,8 @@ impl Stored {
 
 /// Averages of a function of the user over each cell.
 struct Averages {
+    /// Name of the function for the error messages.
+    name: &'static str,
     points: Stored,
     /// Weights of the points, divided by the width of the cell.
     weights: Vec<f64>,
@@ -211,17 +213,24 @@ struct Averages {
 }
 
 impl Averages {
-    fn new(function: Box<dyn RateFunction>, grid: &Grid1) -> Self {
+    /// Prepare the averages. If the function is invariant, they are computed now.
+    fn new(name: &'static str, function: Box<dyn RateFunction>, grid: &Grid1) -> Result<Self> {
         let (x, weights) = grid.average_points();
-        Self {
+        let invariant = function.is_invariant();
+        let mut averages = Self {
+            name,
             points: Stored::new(function, &x),
             weights,
             values: vec![0.0; grid.ncells()],
+        };
+        if invariant {
+            averages.update(0.0, &[])?;
         }
+        Ok(averages)
     }
 
-    fn update(&mut self, name: &'static str, t: f64, y: &[f64]) -> Result<&[f64]> {
-        let (weights, averages) = (&self.weights, &mut self.values);
+    fn update(&mut self, t: f64, y: &[f64]) -> Result<&[f64]> {
+        let (name, weights, averages) = (self.name, &self.weights, &mut self.values);
         self.points.update(t, y, |values| {
             check_finite(name, values)?;
             *averages = average(weights, values)?;

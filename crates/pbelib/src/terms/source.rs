@@ -51,9 +51,9 @@ impl Source {
     ///
     /// # Errors
     ///
-    /// Currently none. The result is the same type as for other terms.
+    /// If the rate is [`Invariant`](crate::function::Invariant) and not valid.
     pub fn on(self, grid: &Grid1) -> Result<SourceTerm> {
-        Ok(SourceTerm(Averages::new(self.0, grid)))
+        Ok(SourceTerm(Averages::new("source rate", self.0, grid)?))
     }
 }
 
@@ -75,7 +75,7 @@ impl SourceTerm {
     ///
     /// If the function fails or is not finite.
     pub fn rate(&mut self, t: f64, y: &[f64]) -> Result<&[f64]> {
-        self.0.update("source rate", t, y)
+        self.0.update(t, y)
     }
 }
 

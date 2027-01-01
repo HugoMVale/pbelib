@@ -25,7 +25,7 @@ const SMALL_STEPS: &str = "the steps became too small; the solution may become i
 
 /// Function for the derivatives of the environment variables, `dy/dt = f(t, u, y)`. A closure is
 /// converted by [`Problem::dydt`].
-pub trait EnvironmentFunction {
+pub trait EnvironmentFunction: Send + Sync {
     /// Evaluate the function, and write the results to `dydt`, which has the length of `y`.
     ///
     /// # Errors
@@ -36,7 +36,7 @@ pub trait EnvironmentFunction {
 
 /// Function `f(t, u, y)` that stops the integration when it changes sign. A closure is converted by
 /// [`Problem::stop_when`].
-pub trait StopFunction {
+pub trait StopFunction: Send + Sync {
     /// Evaluate the function.
     ///
     /// # Errors
@@ -47,14 +47,14 @@ pub trait StopFunction {
 
 struct Closure<F>(F);
 
-impl<F: Fn(f64, &[f64], &[f64], &mut [f64])> EnvironmentFunction for Closure<F> {
+impl<F: Fn(f64, &[f64], &[f64], &mut [f64]) + Send + Sync> EnvironmentFunction for Closure<F> {
     fn evaluate(&self, t: f64, u: &[f64], y: &[f64], dydt: &mut [f64]) -> Result<()> {
         (self.0)(t, u, y, dydt);
         Ok(())
     }
 }
 
-impl<F: Fn(f64, &[f64], &[f64]) -> f64> StopFunction for Closure<F> {
+impl<F: Fn(f64, &[f64], &[f64]) -> f64 + Send + Sync> StopFunction for Closure<F> {
     fn evaluate(&self, t: f64, u: &[f64], y: &[f64]) -> Result<f64> {
         Ok((self.0)(t, u, y))
     }
@@ -124,7 +124,7 @@ impl Problem {
     /// Set the derivatives of the environment variables with a closure `f(t, u, y, dydt)`, which writes
     /// the results to `dydt`.
     #[must_use]
-    pub fn dydt(self, f: impl Fn(f64, &[f64], &[f64], &mut [f64]) + 'static) -> Self {
+    pub fn dydt(self, f: impl Fn(f64, &[f64], &[f64], &mut [f64]) + Send + Sync + 'static) -> Self {
         self.dydt_from_function(Closure(f))
     }
 
@@ -145,7 +145,7 @@ impl Problem {
     /// A condition that is true or false has no sign. For example, use `t - 5.0` instead of 0 and 1 for
     /// `t > 5.0`.
     #[must_use]
-    pub fn stop_when(self, f: impl Fn(f64, &[f64], &[f64]) -> f64 + 'static) -> Self {
+    pub fn stop_when(self, f: impl Fn(f64, &[f64], &[f64]) -> f64 + Send + Sync + 'static) -> Self {
         self.stop_when_function(Closure(f))
     }
 
@@ -286,7 +286,7 @@ impl Options {
         self
     }
 
-    /// Set the maximum number of steps (default: 100 000). More are an error.
+    /// Set the maximum number of steps, at least 1 (default: 100 000). More are an error.
     #[must_use]
     pub fn max_steps(mut self, steps: usize) -> Self {
         self.max_steps = steps;
@@ -296,6 +296,9 @@ impl Options {
     fn check(&self, ny: usize) -> Result<()> {
         if !(self.rtol >= 1e-14 && self.rtol < 1.0) {
             return Err(Error::invalid("rtol", "it must be between 1e-14 and 1"));
+        }
+        if self.max_steps == 0 {
+            return Err(Error::invalid("max_steps", "at least 1 step is required"));
         }
         let valid = |atol: &f64| atol.is_finite() && *atol > 0.0;
         if !self.atol_u.iter().all(valid) {
@@ -356,6 +359,12 @@ impl Solution {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.times.is_empty()
+    }
+
+    /// Grid of the internal coordinate.
+    #[must_use]
+    pub fn grid(&self) -> &Grid1 {
+        &self.grid
     }
 
     /// Times for which the solution is stored. If the integration was stopped by a condition, the last

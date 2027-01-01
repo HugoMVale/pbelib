@@ -81,8 +81,8 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 - **Jacobian**: `pbe.jacobian(t, u, y)`, also useful for external solvers. It is exact for all terms.
   - Aggregation, breakage and flow are quadratic or linear in `u`, so their derivatives are simple.
   - Growth uses forward automatic differentiation, with a small number type of our own. The same generic code gives the values and the derivatives. Finite differences would need a step for each cell, which is difficult if `u` is 1e15 in one cell and 0 in the next.
-  - The derivatives with respect to `y` depend on functions of the user, so M6 will need finite differences for them.
-  - It costs about 4 to 6 times as much as `rhs`.
+  - The derivatives with respect to `y` depend on functions of the user, so `solve` computes them by finite differences.
+  - It costs about 2 to 6 times as much as `rhs`.
 - **Solver**: [`diffsol`](https://github.com/martinjrobins/diffsol) (MIT, no C or Fortran by default): BDF for stiff problems and explicit Tsit45. It is behind an optional feature and does not appear in our API, so it can be replaced. Its functions cannot return errors, so we save the error and check it after each step.
   - Tested with a prototype (aggregation with 100 and 300 cells, frequency given by a Python function, BDF, ESDIRK and explicit methods). Exceptions of the Python function reach the caller unchanged, also in the first evaluation; NaN ends with an error; the stop condition works; the mass is conserved to rounding.
   - The explicit method was 6 to 19 times faster than BDF for pure aggregation, which is not stiff. The choice of the method matters, and must be documented.

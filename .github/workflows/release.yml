@@ -32,6 +32,7 @@ jobs:
           version=$(cargo metadata --no-deps --format-version 1 |
             jq -r '.packages[] | select(.name == "pbelib") | .version')
           grep -qx "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
+          grep -qx "version: $version" CITATION.cff || { echo "CITATION.cff has another version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Publish only from main
         if: inputs.publish && github.ref != 'refs/heads/main'

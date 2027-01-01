@@ -321,10 +321,9 @@ fn errors() {
     let result = term.rates(0.0, &u, &[]);
     assert!(matches!(result, Err(Error::NotFinite { index: 5, .. })));
     let growth = || Growth::new(|_, _, _| 1.0);
-    for growth in [
-        growth().nucleation(|_, _| f64::NAN),
-        growth().nucleation_from_function(Invariant(|_| -1.0)),
-    ] {
-        assert!(growth.on(&grid).unwrap().rates(0.0, &u, &[]).is_err());
-    }
+    let mut term = growth().nucleation(|_, _| f64::NAN).on(&grid).unwrap();
+    assert!(term.rates(0.0, &u, &[]).is_err());
+    // Found before the first calculation
+    let negative = growth().nucleation_from_function(Invariant(|_| -1.0));
+    assert!(negative.on(&grid).is_err());
 }

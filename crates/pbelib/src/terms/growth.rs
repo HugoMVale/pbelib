@@ -115,7 +115,8 @@ impl Growth {
     ///
     /// # Errors
     ///
-    /// If the order is not 1, 3 or 5.
+    /// If the order is not 1, 3 or 5, or if a rate is [`Invariant`](crate::function::Invariant) and not
+    /// valid.
     pub fn on(self, grid: &Grid1) -> Result<GrowthTerm> {
         GrowthTerm::new(self, grid)
     }
@@ -163,7 +164,7 @@ impl GrowthTerm {
         }
         let n = grid.ncells();
         let nucleation = definition.nucleation;
-        Ok(Self {
+        let mut term = Self {
             rate: Stored::new(definition.rate, grid.edges()),
             nucleation: nucleation.map(|function| Stored::new(function, &grid.edges()[..1])),
             out_of_domain: definition.out_of_domain,
@@ -172,7 +173,19 @@ impl GrowthTerm {
             limited: order / 2,
             fluxes: vec![0.0; n + 1],
             net: vec![0.0; n],
-        })
+        };
+        // Errors of invariant functions can be found now, and the values are kept
+        if term.rate.function.is_invariant() {
+            term.update_rate(0.0, &[])?;
+        }
+        if term
+            .nucleation
+            .as_ref()
+            .is_some_and(|b| b.function.is_invariant())
+        {
+            term.update_nucleation(0.0, &[])?;
+        }
+        Ok(term)
     }
 
     /// Compute the rate of change of the number density.
@@ -187,9 +200,9 @@ impl GrowthTerm {
     ///
     /// # Errors
     ///
-    /// If the length of `u` is not the number of cells, if a function fails or is not finite, or if an
-    /// invariant nucleation rate is negative. At the lower limit of the grid, the growth rate can be `+∞`, for
-    /// example for `g = 1/x`, because no particles enter there.
+    /// If the length of `u` is not the number of cells, or if a function fails or is not finite. At the
+    /// lower limit of the grid, the growth rate can be `+∞`, for example for `g = 1/x`, because no particles
+    /// enter there.
     pub fn rates(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<GrowthRates<'_>> {
         let n = self.widths.len();
         check_len("u", u, n)?;
@@ -260,6 +273,11 @@ impl GrowthTerm {
 
     /// Evaluate the functions of the user.
     fn update(&mut self, t: f64, y: &[f64]) -> Result<()> {
+        self.update_rate(t, y)?;
+        self.update_nucleation(t, y)
+    }
+
+    fn update_rate(&mut self, t: f64, y: &[f64]) -> Result<()> {
         self.rate.update(t, y, |g| {
             // At the lower limit, only a negative rate is multiplied by a density
             let valid = |(i, g): (usize, &f64)| g.is_finite() || (i == 0 && *g == f64::INFINITY);
@@ -271,6 +289,10 @@ impl GrowthTerm {
                 None => Ok(()),
             }
         })?;
+        Ok(())
+    }
+
+    fn update_nucleation(&mut self, t: f64, y: &[f64]) -> Result<()> {
         if let Some(nucleation) = &mut self.nucleation {
             let invariant = nucleation.function.is_invariant();
             nucleation.update(t, y, |b| {

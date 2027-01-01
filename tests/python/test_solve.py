@@ -210,6 +210,9 @@ def test_errors():
         pbe.solve((0, 1), [0, 0], y0=[1, 1], dydt=lambda t, u, y: 1.0)
     with pytest.raises(ValueError, match=r"derivatives of y must return .* \(2,\)"):
         pbe.solve((0, 1), [0, 0], y0=[1, 1], dydt=lambda t, u, y: [1.0])
+    for steps in (0, -1):
+        with pytest.raises(ValueError, match="max_steps"):
+            pbe.solve((0, 1), [0, 0], max_steps=steps)
     for times in ([0, 2], [0, np.nan]):
         with pytest.raises(ValueError, match="`t_eval`"):
             pbe.solve((0, 1), [0, 0], t_eval=times)
