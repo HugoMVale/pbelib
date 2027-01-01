@@ -19,11 +19,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - uses: astral-sh/setup-uv@v10.4.2
+      - id: wasm
+        run: |
+          version=$(cargo metadata --locked --format-version 1 |
+            jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm.outputs.version }}
       - run: uv sync --locked --group docs
       - run: uv run --no-sync docs/build.py _site
       - uses: actions/upload-pages-artifact@v5

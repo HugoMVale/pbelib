@@ -39,6 +39,7 @@ dev = [
     "ruff>=0.17.1",
     "scipy>=1.13",
 ]
+browser = ["playwright>=1.50", "pytest>=8.4.1"]
 docs = ["numpydoc>=1.8", "pydata-sphinx-theme>=0.16", "sphinx>=8.1", "sphinx-design>=0.6"]
 
 [tool.uv]
@@ -68,7 +69,7 @@ xfail_strict = true
 filterwarnings = ["error"]
 
 [tool.pyrefly]
-project-includes = ["python", "tests/python", "examples", "benchmarks", "docs"]
+project-includes = ["python", "tests/python", "tests/browser", "examples", "benchmarks", "docs"]
 search-path = ["python", "tests/python"]
 
 [tool.coverage.run]

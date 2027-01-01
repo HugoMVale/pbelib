@@ -7,10 +7,15 @@ next to them.
 
 The example moves a rectangle and a narrow peak, with methods of order 1 and 5 on the same grid of 200 cells.
 
-.. plot:: ../examples/growth.py
+.. raw:: html
+
+   <div class="pbe-demo" data-case="growth"></div>
+   <script type="module" src="../_static/gallery.js"></script>
 
 What to notice
 --------------
+
+.. plot:: ../examples/growth.py
 
 - With order 1, the peaks are smeared, and even join. This looks like particles with different growth rates, but is only
   an error of the method.

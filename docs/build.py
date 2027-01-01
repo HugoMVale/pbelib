@@ -1,10 +1,14 @@
 """Build the site: the pages of Sphinx, and those of the Rust library in `rust/`.
 
-Usage: `uv run --group docs docs/build.py [output]`
+Usage: `uv run --group docs docs/build.py [--static] [output]`
+
+With `--static`, the gallery has no interactive figures. They need the target
+`wasm32-unknown-unknown` of Rust, and the program `wasm-bindgen`.
 
 Warnings are errors, and so are links between the two parts that have no target.
 """
 
+import argparse
 import os
 import re
 import shutil
@@ -15,6 +19,31 @@ from urllib.parse import unquote, urldefrag
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = "https://hugomvale.github.io/pbelib/"
+
+
+def build_wasm(output: Path) -> None:
+    """Compile the calculations of the gallery to WebAssembly."""
+    target = "wasm32-unknown-unknown"
+    lock = (ROOT / "Cargo.lock").read_text(encoding="utf-8")
+    match = re.search(r'name = "wasm-bindgen"\nversion = "(.+)"', lock)
+    assert match
+    version = match[1]
+    program = shutil.which("wasm-bindgen")
+    if program is None or version not in subprocess.check_output(
+        [program, "-V"], text=True
+    ):
+        sys.exit(
+            f"The interactive gallery needs wasm-bindgen {version}:\n"
+            f"  rustup target add {target}\n"
+            f"  cargo install --locked wasm-bindgen-cli@{version}\n"
+            "To build the site without it, use `--static`."
+        )
+    cargo = ["cargo", "build", "--quiet", "--locked", "--release", "--target", target]
+    subprocess.run([*cargo, "--package", "pbelib-wasm"], cwd=ROOT, check=True)
+    module = ROOT / "target" / target / "release/pbelib_wasm.wasm"
+    directory = output / "_static/wasm"
+    options = ["--target", "web", "--no-typescript", "--out-dir", str(directory)]
+    subprocess.run([program, *options, str(module)], check=True)
 
 
 def build(output: Path) -> None:
@@ -64,7 +93,13 @@ def broken_links(output: Path) -> list[str]:
 
 
 if __name__ == "__main__":
-    output = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "docs/_build").resolve()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", nargs="?", type=Path, default=ROOT / "docs/_build")
+    parser.add_argument("--static", action="store_true")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if not args.static:
+        build_wasm(output)
     build(output)
     if broken := broken_links(output):
         sys.exit("Links without target:\n" + "\n".join(broken))

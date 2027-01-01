@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/pbelib", "crates/pbelib-python"]
+members = ["crates/pbelib", "crates/pbelib-python", "crates/pbelib-wasm"]
 
 [workspace.package]
 version = "0.1.0"

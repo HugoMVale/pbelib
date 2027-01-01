@@ -1,8 +1,9 @@
 Gallery
 =======
 
-What population balance equations describe, and how to solve them. Each page has the code of its figure in
-Python, and some also in Rust.
+What population balance equations describe, and how to solve them. On each page, you can change the parameters and
+see the particles evolve; the calculations are made by pbelib in your browser. The code is given in Python, and for
+some cases also in Rust.
 
 .. grid:: 1 2 2 3
    :gutter: 3

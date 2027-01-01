@@ -35,12 +35,13 @@ crates/pbelib/            Rust library, no unsafe code
   src/: grid (with moments), quadrature, scalar, function, error, weno, kernels, pbe, solve,
         terms/{aggregation, breakage, growth, source, flow}
 crates/pbelib-python/     PyO3 bindings (module pbelib._core), not on crates.io
+crates/pbelib-wasm/       calculations of the interactive gallery, not on crates.io
 python/pbelib/            Python API: docstrings, type hints, py.typed
 scripts/reference/        Fortran program that generates the reference data of the tests
 examples/                 Python scripts of the gallery; those for Rust are in crates/pbelib/examples/
 benchmarks/               run.py writes the tables of the documentation
 docs/                     site: Python guide and API, theory, gallery, benchmarks; build.py
-tests/python/  specs/{design.md, PLAN.md}
+tests/{python,browser}/   specs/{design.md, PLAN.md}
 ```
 
 ## Interface
@@ -105,6 +106,7 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 - Python: at least 3.12, `uv`, maturin (one abi3 wheel per platform), Ruff, Pyrefly, pytest, pre-push hooks, as in `homotopylib`.
 - CI: `test.yml` (Rust on Linux, macOS and Windows; Python lowest and highest versions; coverage), `docs.yml` (site on GitHub Pages), `release.yml` (wheels, crates.io, PyPI; started by hand).
 - Documentation: each language has a guide in its own style, tested by its own tools. That for Python is on the site (Sphinx, doctest), and that for Rust in rustdoc (`pbelib::guide`, `cargo test`), so docs.rs has it for each version. Theory, gallery and benchmarks are shared; all cases of the gallery have code for Python, and the basic ones also for Rust. The site also has the rustdoc of `main`, below `rust/`.
+- Interactive gallery: `pbelib-wasm` has one function per case, and returns the solution for all times. `gallery.js` draws it, so moving in time needs no calculation. A change of a parameter takes 1 to 55 ms, so no Web Worker is needed. Without the module, the pages have the static figures only. The module is built with the site, and is not committed.
 - MIT licence, `AGENTS.md`, `CHANGELOG.md`, `CITATION.cff`, Dependabot.
 
 ## Errors found in pbepack

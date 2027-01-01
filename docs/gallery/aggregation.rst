@@ -11,10 +11,15 @@ With a constant frequency :math:`a = 1` and an exponential distribution of the v
 
    u(v, t) = N^2 e^{-N v}, \qquad N = \frac{2}{2 + t}
 
-.. plot:: ../examples/aggregation.py
+.. raw:: html
+
+   <div class="pbe-demo" data-case="aggregation"></div>
+   <script type="module" src="../_static/gallery.js"></script>
 
 What to notice
 --------------
+
+.. plot:: ../examples/aggregation.py
 
 - The curves show the mass for each interval of :math:`\log v`, so equal areas are equal masses. The distribution
   moves to larger volumes, and the area stays the same.
