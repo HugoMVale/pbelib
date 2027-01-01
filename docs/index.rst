@@ -41,7 +41,7 @@ The interface can still change until version 1.0.
 
 .. plot:: ../examples/aggregation.py
 
-   Aggregation of particles, see :doc:`examples/aggregation`.
+   Aggregation of particles. The :doc:`gallery/index` has this and other cases.
 
 Example
 -------
@@ -73,6 +73,6 @@ Particles aggregate and break at the same time:
 
    python/index
    rust
-   examples/index
+   gallery/index
    theory
    benchmarks

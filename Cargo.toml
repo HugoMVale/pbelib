@@ -23,6 +23,10 @@ cast_precision_loss = "allow"
 many_single_char_names = "allow"
 similar_names = "allow"
 
+# The solver is very slow without optimization
+[profile.test]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

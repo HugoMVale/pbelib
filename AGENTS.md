@@ -22,7 +22,8 @@
 - `crates/pbelib/src/guide.md`: the user guide for Rust, part of rustdoc. If a function or its use changes,
   update both guides; each is written in the style of its language.
 - `docs/build.py` builds the site and the rustdoc below it, and checks the links between them.
-- `examples/`: scripts shown in the documentation, with their figures. `benchmarks/run.py` writes the
+- `examples/` (Python) and `crates/pbelib/examples/` (Rust): scripts shown in `docs/gallery/`, all tested. The
+  figures are drawn by the Python scripts when the site is built. `benchmarks/run.py` writes the
   tables of `docs/benchmarks.rst`; run it again if the speed or the methods change.
 
 ## Setup and checks
