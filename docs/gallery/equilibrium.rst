@@ -11,10 +11,15 @@ total volume of 1, the distribution in equilibrium is
 
    u(v) = c \, e^{-\sqrt{c} \, v}, \qquad c = \frac{2 \beta}{a}
 
-.. plot:: ../examples/equilibrium.py
+.. raw:: html
+
+   <div class="pbe-demo" data-case="equilibrium"></div>
+   <script type="module" src="../_static/gallery.js"></script>
 
 What to notice
 --------------
+
+.. plot:: ../examples/equilibrium.py
 
 - The equilibrium does not depend on the initial distribution. Here, one starts with 10 times more particles than
   in the equilibrium, and the other with 10 times less.

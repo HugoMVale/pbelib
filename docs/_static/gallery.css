@@ -1,0 +1,192 @@
+/* Interactive figures of the gallery, see gallery.js */
+
+.pbe-demo {
+  --pbe-blue: #257de0;
+  --pbe-ink: #191919;
+  --pbe-text: #666666;
+  --pbe-grid: #e7e7e7;
+  --pbe-axis: #c2c2c2;
+  --pbe-surface: #ffffff;
+  --pbe-start: #9c9c9c;
+}
+
+html[data-theme="dark"] .pbe-demo {
+  --pbe-blue: #338ced;
+  --pbe-ink: #efefef;
+  --pbe-text: #9c9c9c;
+  --pbe-grid: #303030;
+  --pbe-axis: #474747;
+  --pbe-surface: #191919;
+  --pbe-start: #7a7a7a;
+}
+
+.pbe-ready {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border: 1px solid var(--pbe-axis);
+  border-radius: 6px;
+  background: var(--pbe-surface);
+  color: var(--pbe-ink);
+  font-size: 0.875rem;
+}
+
+.pbe-demo svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pbe-demo svg text {
+  fill: var(--pbe-text);
+  font-size: 12px;
+}
+
+.pbe-figures {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 1rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.pbe-box {
+  border: 1px solid var(--pbe-axis);
+  border-radius: 4px;
+}
+
+.pbe-box circle,
+.pbe-box polygon {
+  fill: var(--pbe-blue);
+  stroke: var(--pbe-surface);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.pbe-grid {
+  stroke: var(--pbe-grid);
+}
+
+.pbe-tick,
+.pbe-cursor {
+  stroke: var(--pbe-axis);
+}
+
+.pbe-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.pbe-initial {
+  stroke: var(--pbe-start);
+  stroke-dasharray: 2 4;
+}
+
+.pbe-current {
+  stroke: var(--pbe-blue);
+  stroke-width: 3;
+}
+
+.pbe-exact {
+  stroke: var(--pbe-ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.pbe-now {
+  fill: var(--pbe-blue);
+  stroke: var(--pbe-surface);
+  stroke-width: 2;
+}
+
+.pbe-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  min-height: 1.5em;
+}
+
+.pbe-key::before {
+  content: "";
+  display: inline-block;
+  width: 1.5em;
+  margin-right: 0.4em;
+  vertical-align: middle;
+  border-top: 3px solid var(--pbe-blue);
+}
+
+.pbe-key-initial::before {
+  border-top: 2px dotted var(--pbe-start);
+}
+
+.pbe-key-exact::before {
+  border-top: 2px dashed var(--pbe-ink);
+}
+
+.pbe-key[hidden] {
+  display: none;
+}
+
+.pbe-tip {
+  margin-left: auto;
+  color: var(--pbe-text);
+}
+
+.pbe-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem 1.5rem;
+}
+
+.pbe-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.pbe-controls output {
+  font-weight: 600;
+}
+
+.pbe-controls select,
+.pbe-play {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--pbe-axis);
+  border-radius: 4px;
+  background: var(--pbe-surface);
+  color: var(--pbe-ink);
+}
+
+.pbe-demo input[type="range"] {
+  width: 100%;
+  accent-color: var(--pbe-blue);
+}
+
+.pbe-time {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 0.25rem 1rem;
+  align-items: center;
+}
+
+.pbe-readout {
+  grid-column: 1 / -1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .pbe-figures {
+    grid-template-columns: 1fr;
+  }
+
+  .pbe-box {
+    max-width: 16rem;
+    margin: 0 auto;
+  }
+}
+
+.pbe-hint {
+  margin: 0.5rem 0 0;
+  color: var(--pbe-text);
+}

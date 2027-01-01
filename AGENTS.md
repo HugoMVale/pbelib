@@ -12,6 +12,8 @@
 
 - `crates/pbelib/`: the Rust library. All numerical code is here.
 - `crates/pbelib-python/`: PyO3 bindings, the module `pbelib._core`. It only converts data.
+- `crates/pbelib-wasm/`: calculations of the interactive gallery, compiled to WebAssembly. Not published. The
+  figures are in `docs/_static/gallery.js`, without other libraries.
 - `python/pbelib/`: the public Python API. `_core.pyi` has the types of the native module.
 - `tests/python/`: tests of the Python package. Rust tests are next to the code or in
   `crates/pbelib/tests/`.
@@ -36,8 +38,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
-uv run pyrefly check
-uv run --group docs docs/build.py
+uv run --group browser pyrefly check
+uv run --group docs docs/build.py    # `--static` without the interactive gallery
+uv run --group browser pytest tests/browser    # the site must be built; see the file for the browser
 uv run pre-commit install    # runs the lint and type checks before each push
 ```
 

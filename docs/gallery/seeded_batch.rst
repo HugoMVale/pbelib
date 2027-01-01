@@ -15,10 +15,15 @@ the solute is
 where :math:`k L^3` is the solute in a crystal of size :math:`L`, and :math:`M_2` is the second moment of the
 distribution.
 
-.. plot:: ../examples/seeded_batch.py
+.. raw:: html
+
+   <div class="pbe-demo" data-case="seeded_batch"></div>
+   <script type="module" src="../_static/gallery.js"></script>
 
 What to notice
 --------------
+
+.. plot:: ../examples/seeded_batch.py
 
 - With many seeds, their surface is large enough to consume the solute quickly. The supersaturation falls before many
   crystals nucleate, and the product has one narrow peak.

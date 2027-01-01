@@ -29,8 +29,8 @@ extended first, in M10 to M12. Then the remaining steps of [M9](#m9-release-01) 
 | M8 Documentation | M7 | done |
 | M9 Release 0.1 | M8, and M12 to publish | merged, not published |
 | M10 Rust documentation | M9 | done |
-| M11 Gallery | M10 | in review |
-| M12 Interactive gallery | M11 | |
+| M11 Gallery | M10 | done |
+| M12 Interactive gallery | M11 | in review |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -148,9 +148,9 @@ code in both guides is tested.
 
 ## M12 Interactive gallery
 
-- [ ] Crate `pbelib-wasm`, with one function per case; not published
-- [ ] Interactive figures with parameters, time and a drawing of the particles; static figures as fallback
-- [ ] Test in a browser, in CI
+- [x] Crate `pbelib-wasm`, with one function per case; not published
+- [x] Interactive figures with parameters, time and a drawing of the particles; static figures as fallback
+- [x] Test in a browser, in CI
 
 **Done when** all 6 cases work on the deployed site, and the browser test passes in CI.
 

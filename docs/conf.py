@@ -41,6 +41,8 @@ plot_rcparams = {
 }
 plot_apply_rcparams = True
 
+html_static_path = ["_static"]
+html_css_files = ["gallery.css"]
 html_theme = "pydata_sphinx_theme"
 html_title = "pbelib"
 html_baseurl = "https://hugomvale.github.io/pbelib/"

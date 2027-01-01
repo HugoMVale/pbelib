@@ -7,4 +7,4 @@ repos:
       - { id: clippy, name: Rust lint, entry: cargo clippy --locked --workspace --all-targets -- -D warnings, language: system, pass_filenames: false, always_run: true }
       - { id: ruff-check, name: Ruff lint, entry: uv run --frozen ruff check ., language: system, pass_filenames: false, always_run: true }
       - { id: ruff-format, name: Ruff format check, entry: uv run --frozen ruff format --check ., language: system, pass_filenames: false, always_run: true }
-      - { id: pyrefly, name: Pyrefly type check, entry: uv run --frozen pyrefly check, language: system, pass_filenames: false, always_run: true }
+      - { id: pyrefly, name: Pyrefly type check, entry: uv run --frozen --group browser pyrefly check, language: system, pass_filenames: false, always_run: true }

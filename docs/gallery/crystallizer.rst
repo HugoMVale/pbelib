@@ -18,10 +18,15 @@ In the steady state, the distribution is exponential:
 
    u(L) = \frac{B}{G} e^{-L / (G \tau)}
 
-.. plot:: ../examples/crystallizer.py
+.. raw:: html
+
+   <div class="pbe-demo" data-case="crystallizer"></div>
+   <script type="module" src="../_static/gallery.js"></script>
 
 What to notice
 --------------
+
+.. plot:: ../examples/crystallizer.py
 
 - At first there are no crystals, so the supersaturation is high, and many nuclei are formed. As they grow, the
   supersaturation falls below its final value, and recovers when these crystals have left.

@@ -11,10 +11,15 @@ distribution :math:`u(v, 0) = e^{-v}` becomes
 
    u(v, t) = (1 + t)^2 e^{-(1 + t) v}
 
-.. plot:: ../examples/breakage.py
+.. raw:: html
+
+   <div class="pbe-demo" data-case="breakage"></div>
+   <script type="module" src="../_static/gallery.js"></script>
 
 What to notice
 --------------
+
+.. plot:: ../examples/breakage.py
 
 - Large particles disappear first, because they break more often. Therefore, breakage becomes slower with time.
 - On the right, all distributions have 5 times the initial number of particles, and so the same mean volume, but
