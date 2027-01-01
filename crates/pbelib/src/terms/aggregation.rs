@@ -2,8 +2,10 @@
 
 use std::fmt;
 
-use super::{Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity};
-use crate::error::{Result, check_finite, check_len};
+use super::{
+    Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity, check_not_negative,
+};
+use crate::error::{Result, check_len};
 use crate::function::{PairFunction, Pointwise};
 use crate::grid::Grid1;
 
@@ -18,6 +20,8 @@ use crate::grid::Grid1;
 /// ```
 ///
 /// The aggregation frequency `a(x1, x2, t, y)` must be symmetric. It is evaluated only for `x1 <= x2`.
+/// Negative values are taken as 0, or are an error if the function is
+/// [`Invariant`](crate::function::Invariant).
 ///
 /// # Method
 ///
@@ -235,10 +239,11 @@ impl AggregationTerm {
 
     fn update_values(&mut self, t: f64, y: &[f64]) -> Result<()> {
         let n = self.widths.len();
+        let invariant = self.frequency.is_invariant();
         self.validity.update(t, y, || {
             self.frequency
                 .evaluate(&self.x1, &self.x2, t, y, &mut self.values)?;
-            check_finite("aggregation frequency", &self.values)?;
+            check_not_negative("aggregation frequency", &mut self.values, invariant)?;
             let mut diagonal = 0;
             for j in 0..n {
                 self.values[diagonal] /= 2.0;

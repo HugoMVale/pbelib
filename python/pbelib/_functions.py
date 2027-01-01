@@ -96,6 +96,8 @@ def results(name: str, values: ArrayLike, shape: tuple[int, ...]) -> FloatArray:
     ndarray
         Contiguous array with that shape. A number is repeated.
     """
+    if values is None:
+        raise TypeError(f"the function for the {name} returned None")
     array = np.asarray(values, dtype=np.float64)
     if array.ndim == 0:
         return np.full(shape, array)

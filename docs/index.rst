@@ -16,20 +16,17 @@ breakage, growth, nucleation, sources, inflow and outflow. It can be used in two
 
    Aggregation of particles, see :doc:`examples/aggregation`.
 
-.. note::
-
-   The library is in development. It is not on PyPI or crates.io yet, and its interface can still
-   change.
-
 Installation
 ------------
 
-Python 3.12 or newer is required and, until the first release, also
-`Rust <https://rust-lang.org/tools/install/>`_:
+Python 3.12 or newer is required:
 
 .. code-block:: sh
 
-   pip install git+https://github.com/HugoMVale/pbelib
+   pip install pbelib
+
+The library can also be used in Rust, see its `documentation <https://docs.rs/pbelib>`_. The interface can
+still change until version 1.0.
 
 .. toctree::
    :maxdepth: 2

@@ -94,6 +94,7 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
   - The losses out of the domain are part of the state, with exact derivatives, but do not affect the steps. The balances of the conserved moment, and of the number of particles for growth, are therefore exact to rounding.
   - The derivatives of the environment, and those with respect to `y`, are computed by finite differences.
   - Both methods were compared for 100 cells and `rtol = 1e-6`. Tsit45 was 2 to 15 times faster for aggregation, breakage and growth on usual grids. BDF was needed for growth on a logarithmic grid, and for very fast breakage. BDF is the default, because it always works.
+- **Negative rates**: near the end of a reagent, solvers try slightly negative concentrations. Negative frequencies and nucleation rates are taken as 0 instead of an error, which would end the integration. For an `Invariant` function there is no such reason, so they are an error.
 - **Stop condition**: `solve` can stop at a time or when a user function of `(t, u, y)` changes sign.
 - **Errors**: `Result` everywhere in Rust, no panics; exceptions in Python, including those raised in the user's own functions. `solve` can be interrupted with Ctrl-C, and other Python threads can run meanwhile.
 

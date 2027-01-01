@@ -3,6 +3,7 @@
 import signal
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal
 
 import numpy as np
@@ -195,6 +196,54 @@ def test_errors():
         pbe.solve((0, 1), [0, 0], y0=[1, 1], dydt=lambda t, u, y: [1.0])
     with pytest.raises(ValueError, match="rtol"):
         pbe.solve((0, 1), [0, 0], rtol=-1)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_depletion(method):
+    """A rate can become slightly negative when the solute is used up."""
+    grid = Grid1.linear(0, 10, 50)
+    u0 = grid.cell_averages(lambda x: np.exp(-x))
+    growth = Growth(lambda x, t, y: y[0], nucleation=lambda t, y: y[0])
+    lowest = []
+
+    def dydt(t, u, y):
+        lowest.append(y[0])
+        return -y * (1 + 50 * grid.moment(u, 2))
+
+    pbe = Pbe1(grid, growth=growth)
+    solution = pbe.solve((0, 50), u0, y0=[1.0], dydt=dydt, method=method)
+    assert min(lowest) < 0
+    assert_allclose(solution.y[-1], 0, atol=1e-6)
+    # No particles are removed, except by dissolution at a slightly negative growth rate.
+    # The errors of the integration are below the tolerance of 1e-6
+    balance = solution.moment(0) + solution.losses.lower
+    assert np.all(np.diff(balance) >= -1e-9)
+    assert solution.losses.lower[-1] < 1e-6
+
+
+def test_equation_in_its_own_functions():
+    """A function of `solve` can use the same equation, for example for a balance."""
+    grid = Grid1.linear(0, 10, 50)
+    u0 = grid.cell_averages(lambda x: x * np.exp(-2 * x))
+    pbe = Pbe1(grid, growth=Growth(lambda x, t, y: y[0]))
+
+    def solute(t, u, y):
+        return [-grid.moment(pbe.rhs(t, u, y), 1)]
+
+    solution = pbe.solve((0, 2), u0, y0=[1.0], dydt=solute)
+    assert solution.y[-1, 0] < 0.8
+    assert_allclose(solution.y[:, 0] + solution.moment(1), 1 + grid.moment(u0, 1))
+
+
+def test_threads():
+    """Several threads can use the same equation."""
+    grid = Grid1.geometric(0, 100, 1.1, 60)
+    u0 = grid.cell_averages(lambda x: np.exp(-x))
+    pbe = Pbe1(grid, aggregation=Aggregation(kernels.constant(1)))
+    with ThreadPoolExecutor(4) as pool:
+        solutions = list(pool.map(lambda _: pbe.solve((0, 10), u0), range(8)))
+    for solution in solutions:
+        assert_array_equal(solution.u, solutions[0].u)
 
 
 def slow_problem() -> Pbe1:

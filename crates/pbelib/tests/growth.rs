@@ -321,8 +321,11 @@ fn errors() {
         .unwrap();
     let result = term.rates(0.0, &u, &[]);
     assert!(matches!(result, Err(Error::NotFinite { index: 5, .. })));
-    for b in [f64::NAN, -1.0] {
-        let growth = Growth::new(|_, _, _| 1.0).nucleation(move |_, _| b);
+    let growth = || Growth::new(|_, _, _| 1.0);
+    for growth in [
+        growth().nucleation(|_, _| f64::NAN),
+        growth().nucleation_from_function(Invariant(|_| -1.0)),
+    ] {
         assert!(growth.on(&grid).unwrap().rates(0.0, &u, &[]).is_err());
     }
 }

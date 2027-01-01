@@ -2,7 +2,7 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** M8 is in review. Next: M9.
+**Current state:** M9 is in review. Afterwards, Hugo publishes version 0.1, see [RELEASE.md](RELEASE.md).
 
 ## How it works
 
@@ -24,8 +24,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M5 Embedded mode | M2, M3, M4 | done |
 | M6 Standalone mode | M5 | done |
 | M7 Python | M6 | done |
-| M8 Documentation | M7 | in review |
-| M9 Release 0.1 | M8 | |
+| M8 Documentation | M7 | done |
+| M9 Release 0.1 | M8 | in review |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -114,8 +114,8 @@ test.
 
 ## M9 Release 0.1
 
-- [ ] Independent review of the whole code
-- [ ] Release workflow: wheels, crates.io, PyPI; started by hand
+- [x] Review of the whole code
+- [x] Release workflow: wheels, crates.io, PyPI; started by hand
 - [ ] Hugo: trusted publishing on PyPI and crates.io
 
 **Done when** Hugo approves, and the package is published.
@@ -154,3 +154,6 @@ test.
 | 2026-12-31 | Python: the examples in docstrings are tested |
 | 2026-12-31 | The name stays `pbelib`; `pbesol` is a well-known density functional |
 | 2026-12-31 | The figures of the documentation are drawn by the scripts in `examples/` when the site is built, and the tests compare the scripts with analytical solutions |
+| 2027-01-01 | Negative frequencies and nucleation rates are taken as 0, because solvers try slightly negative concentrations. If the function is invariant, they are an error |
+| 2027-01-01 | Python: an equation can be used by several threads, and by the functions given to its own `solve`. Another native object is created if the first is in use |
+| 2027-01-01 | The first version of the crate is published by hand, because crates.io requires it. Later ones, and all versions on PyPI, are published by the release workflow |

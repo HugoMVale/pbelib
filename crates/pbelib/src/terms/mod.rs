@@ -33,6 +33,7 @@ pub enum OutOfDomain {
 
 /// Rates of birth and death of particles by aggregation or breakage, as cell averages of the number density.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Rates<'a> {
     /// Rate of birth in each cell.
     pub birth: &'a [f64],
@@ -119,6 +120,22 @@ impl Pivots {
             }
         }
     }
+}
+
+/// Check values that cannot be negative, such as frequencies.
+///
+/// The solvers try environments that are not quite physical, for example slightly negative
+/// concentrations. A function of them can then be negative, which means that nothing happens. If the
+/// function is invariant, there is no such reason, and the definition is wrong.
+fn check_not_negative(name: &'static str, values: &mut [f64], invariant: bool) -> Result<()> {
+    check_finite(name, values)?;
+    if invariant && values.iter().any(|v| *v < 0.0) {
+        return Err(Error::invalid(name, "it must not be negative"));
+    }
+    for value in values {
+        *value = value.max(0.0);
+    }
+    Ok(())
 }
 
 /// Time and environment for which stored results are valid.
@@ -219,6 +236,7 @@ impl Averages {
 /// These are rates in the result of [`Pbe1::losses`](crate::Pbe1::losses), and totals since the initial
 /// time in [`Solution`](crate::Solution).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Losses {
     /// Conserved moment of the particles that are formed by aggregation and breakage outside the grid.
     pub moment: f64,

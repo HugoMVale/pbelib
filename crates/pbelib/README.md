@@ -2,8 +2,7 @@
 
 Population balance equations in Rust: aggregation, breakage, growth, sources and flow.
 
-> **Status:** in development, not released yet. See the
-> [plan](https://github.com/HugoMVale/pbelib/blob/main/specs/PLAN.md).
+The interface can still change until version 1.0.
 
 ```rust
 use pbelib::terms::{Aggregation, Breakage, Daughters};

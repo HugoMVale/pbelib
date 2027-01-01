@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
+  # Before a release
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
 
 permissions:
   contents: read

@@ -3,6 +3,7 @@
 mod common;
 
 use common::{Random, assert_close, integrate, solve_linear};
+use pbelib::function::Invariant;
 use pbelib::terms::{
     Aggregation, Breakage, Daughters, Flow, FlowFunction, FlowState, Growth, OutOfDomain, Source,
 };
@@ -318,4 +319,34 @@ fn errors() {
     assert!(length(pbe.jacobian(0.0, &u, &[], &mut [0.0; 2])));
     assert!(function(pbe.rhs(0.0, &u, &[], &mut [0.0; 2])));
     assert!(function(pbe.jacobian(0.0, &u, &[], &mut [0.0; 4])));
+}
+
+/// Frequencies and nucleation rates can be negative due to the errors of a solver, but not if they are
+/// invariant.
+#[test]
+fn negative_frequencies() {
+    let build = |factor: f64| {
+        Pbe1::builder(Grid1::linear(0.0, 1.0, 4).unwrap())
+            .aggregation(Aggregation::new(move |_, _, _, _| factor))
+            .breakage(Breakage::new(move |_, _, _| factor, Daughters::uniform()))
+            .growth(Growth::new(|_, _, _| 0.0).nucleation(move |_, _| factor))
+            .build()
+            .unwrap()
+    };
+    let u = [1.0; 4];
+    let (mut dudt, mut jacobian) = ([1.0; 4], [1.0; 16]);
+    build(-1.0).rhs(0.0, &u, &[], &mut dudt).unwrap();
+    assert_eq!(dudt, [0.0; 4]);
+    build(-1.0).jacobian(0.0, &u, &[], &mut jacobian).unwrap();
+    assert_eq!(jacobian, [0.0; 16]);
+    build(1.0).rhs(0.0, &u, &[], &mut dudt).unwrap();
+    assert_ne!(dudt, [0.0; 4]);
+
+    let builder = || Pbe1::builder(Grid1::linear(0.0, 1.0, 4).unwrap());
+    let frequency = Invariant(|_: f64| -1.0);
+    let breakage = Breakage::from_function(frequency, Daughters::uniform());
+    assert!(builder().breakage(breakage).build().is_err());
+    let aggregation = Aggregation::from_kernel(pbelib::kernels::constant(-1.0));
+    let mut pbe = builder().aggregation(aggregation).build().unwrap();
+    assert!(pbe.rhs(0.0, &u, &[], &mut dudt).is_err());
 }

@@ -9,6 +9,7 @@ use crate::grid::Grid1;
 
 /// Volume and flow rates of a well-mixed system at a given time.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct FlowState {
     /// Volume `V` of the system; positive.
     pub volume: f64,
