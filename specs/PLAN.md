@@ -120,10 +120,10 @@ test.
 
 - [x] Review of the whole code
 - [x] Release workflow: wheels, crates.io, PyPI; started by hand
-- [x] Corrections after the [audit](AUDIT-0.1.0.md), findings 1 to 8 and 10 to 13
+- [x] Audit of the whole library, and corrections (#15 to #18)
 - [ ] Hugo: workflow *Release* without *publish*, green for the commit to publish
 - [ ] Hugo: first version of the crate published by hand from that commit, then trusted publishing on crates.io
-- [ ] Hugo: trusted publishing on PyPI (pending publisher)
+- [x] Hugo: trusted publishing on PyPI (pending publisher)
 - [ ] Hugo: workflow *Release* started with *publish*; it publishes on PyPI and creates the release on GitHub
 
 **Done when** Hugo approves, and the package is published.
