@@ -80,6 +80,50 @@ def test_analytical_solutions(name: str):
         assert error < 5e-3 * grid.moment(expected, 1)
 
 
+@pytest.mark.parametrize("name", ["aggregation", "breakage"])
+def test_variants(name: str):
+    """The other distributions have the same mean volume, and no particles are lost."""
+    for solution in run(name)["final"].values():
+        assert solution.stop_reason == "condition"
+        number, volume = (solution.moment(order)[-1] for order in (0, 1))
+        assert_allclose(number, {"aggregation": 0.1, "breakage": 5}[name], rtol=1e-4)
+        assert_allclose(volume, solution.moment(1)[0], rtol=1e-5)
+
+
+def test_equilibrium():
+    """Both initial distributions lead to the analytical equilibrium."""
+    variables = run("equilibrium")
+    grid = variables["grid"]
+    exact = grid.cell_averages(variables["equilibrium"])
+    for solution in variables["solutions"].values():
+        assert grid.moment(np.abs(solution.u[-1] - exact), 1) < 5e-3
+
+
+def test_growth():
+    """The number of particles is constant, and the error is much smaller with order 5."""
+    variables = run("growth")
+    grid, time = variables["grid"], variables["TIME"]
+    exact = grid.cell_averages(lambda x: variables["exact"](x, time))
+    errors = {}
+    for order, solution in variables["solutions"].items():
+        assert_allclose(solution.moment(0)[-1], grid.moment(exact, 0), rtol=1e-2)
+        errors[order] = grid.moment(np.abs(solution.u[-1] - exact), 0)
+        assert np.all(solution.u > -0.01) and np.all(solution.u < 1.01)
+    assert errors[5] < 0.25 * errors[1]
+
+
+def test_seeded_batch():
+    """The solute is conserved, and seeds reduce the number of new crystals."""
+    variables = run("seeded_batch")
+    nuclei = []
+    for mass, solution in variables["solutions"].items():
+        solute = solution.y[:, 0] + variables["SHAPE"] * solution.moment(3)
+        assert_allclose(solute, 1 + mass, rtol=1e-3)
+        number = solution.moment(0)
+        nuclei.append(number[-1] - number[0])
+    assert nuclei == sorted(nuclei, reverse=True)
+
+
 def test_crystallizer():
     """Both modes find the analytical steady state."""
     variables = run("crystallizer")

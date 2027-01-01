@@ -29,6 +29,7 @@ pbe.rhs(0.0, &u0, &[], &mut dudt)?;
 ## Documentation
 
 - [User guide](https://docs.rs/pbelib/latest/pbelib/guide/): grids, terms, closures, and both modes.
+- [Gallery](https://hugomvale.github.io/pbelib/gallery/): cases with figures and code.
 - [Theory](https://hugomvale.github.io/pbelib/theory.html) and
   [benchmarks](https://hugomvale.github.io/pbelib/benchmarks.html), on the site of the library.
 - [Python package](https://hugomvale.github.io/pbelib/python/), with the same functions.

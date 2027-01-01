@@ -5,7 +5,8 @@ integrate the equation ([standalone mode](#standalone-mode)) or compute its righ
 ([embedded mode](#embedded-mode)).
 
 The equations and the numerical methods are described in the
-[theory](https://hugomvale.github.io/pbelib/theory.html), on the site of the library.
+[theory](https://hugomvale.github.io/pbelib/theory.html), on the site of the library. It also has a
+[gallery](https://hugomvale.github.io/pbelib/gallery/) with complete examples.
 
 # Grid and number density
 

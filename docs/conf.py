@@ -47,6 +47,12 @@ html_baseurl = "https://hugomvale.github.io/pbelib/"
 html_theme_options = {
     "github_url": "https://github.com/HugoMVale/pbelib",
     "show_toc_level": 2,
+    # The pages of the gallery are short, and need the space for code
+    "secondary_sidebar_items": {
+        "*": ["page-toc", "sourcelink"],
+        "python/*": ["page-toc", "sourcelink"],
+        "gallery/*": [],
+    },
 }
 # These pages have no others below them
 html_sidebars = {

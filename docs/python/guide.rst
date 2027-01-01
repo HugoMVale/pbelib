@@ -180,7 +180,7 @@ If there are variables of the environment, put them after `u` in the state, and 
 ...     return np.concatenate([pbe.rhs(t, u, y), -y * grid.moment(u, 0)])
 >>> result = solve_ivp(rhs, (0, 1), np.append(u0, 1.0), method="LSODA")
 
-Steady states can be found directly, by solving ``rhs = 0``, see :doc:`/examples/crystallizer`.
+Steady states can be found directly, by solving ``rhs = 0``, see :doc:`/gallery/crystallizer`.
 
 Accuracy
 --------

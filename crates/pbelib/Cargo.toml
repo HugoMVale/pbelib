@@ -28,5 +28,17 @@ serde_json = "1"
 [package.metadata.docs.rs]
 all-features = true
 
+[[example]]
+name = "aggregation"
+required-features = ["solver"]
+
+[[example]]
+name = "breakage"
+required-features = ["solver"]
+
+[[example]]
+name = "crystallizer"
+required-features = ["solver"]
+
 [lints]
 workspace = true

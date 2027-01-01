@@ -28,8 +28,8 @@ extended first, in M10 to M12. Then the remaining steps of [M9](#m9-release-01) 
 | M7 Python | M6 | done |
 | M8 Documentation | M7 | done |
 | M9 Release 0.1 | M8, and M12 to publish | merged, not published |
-| M10 Rust documentation | M9 | in review |
-| M11 Gallery | M10 | |
+| M10 Rust documentation | M9 | done |
+| M11 Gallery | M10 | in review |
 | M12 Interactive gallery | M11 | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
@@ -139,10 +139,10 @@ code in both guides is tested.
 
 ## M11 Gallery
 
-- [ ] Pages with figures and code: aggregation, breakage, both together, growth of sharp peaks, seeded batch
+- [x] Pages with figures and code: aggregation, breakage, both together, growth of sharp peaks, seeded batch
   crystallizer, continuous crystallizer
-- [ ] Index with a drawing of each process
-- [ ] Rust examples: aggregation, breakage, continuous crystallizer
+- [x] Index with a drawing of each process
+- [x] Rust examples: aggregation, breakage, continuous crystallizer
 
 **Done when** all 6 cases are on the site, and every script and example is tested.
 
