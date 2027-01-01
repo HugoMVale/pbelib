@@ -22,8 +22,7 @@ fn all_daughters(moment: f64) -> [Daughters; 6] {
     ]
 }
 
-/// Conserved moment, for any grid, moment, fragments and distribution. Includes errors 1, 2 and 3 of
-/// pbepack.
+/// Conserved moment, for any grid, moment, fragments and distribution.
 #[test]
 fn conservation() {
     let mut random = Random(1);
@@ -88,7 +87,7 @@ fn number_of_fragments() {
     }
 }
 
-/// Error 1 of pbepack: the fragments of the first cell disappeared, and 35% of the mass with them.
+/// The fragments of particles of the first cell stay in it.
 #[test]
 fn particles_of_the_first_cell() {
     let grid = Grid1::linear(0.0, 10.0, 50).unwrap();
@@ -101,7 +100,7 @@ fn particles_of_the_first_cell() {
     assert_close(grid.moment(&u, 1.0).unwrap(), mass, 1e-12);
 }
 
-/// Error 3 of pbepack: fragments below the start of the grid disappeared silently.
+/// Fragments below the start of the grid follow the out-of-domain rule, and are reported.
 #[test]
 fn fragments_below_the_grid() {
     // Pivots 1.5, 2.5 and 3.5. A particle of 2.5 has 2/2.5 dx fragments between x and x + dx
@@ -185,7 +184,7 @@ fn equal_fragments() {
     assert_close(grid.moment(&u, 0.0).unwrap(), 3.0, 1e-3);
 }
 
-/// Error 12 of pbepack: the fragment distribution was evaluated at every call.
+/// The fragment distribution is not evaluated at every call.
 #[test]
 fn functions_are_evaluated_only_if_necessary() {
     let grid = Grid1::linear(0.0, 1.0, 5).unwrap();

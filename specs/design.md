@@ -3,9 +3,6 @@
 This file describes what pbelib does and why. The progress is tracked in [PLAN.md](PLAN.md). If the
 work departs from the design, this file is updated in the same pull request.
 
-pbelib is the successor of [pbepack](https://github.com/HugoMVale/pbepack). It keeps the numerical
-methods, corrects the errors listed below, and has a new structure.
-
 ## Scope
 
 - Population balance equations with one internal coordinate, and any combination of aggregation,
@@ -37,7 +34,6 @@ crates/pbelib/            Rust library, no unsafe code
 crates/pbelib-python/     PyO3 bindings (module pbelib._core), not on crates.io
 crates/pbelib-wasm/       calculations of the interactive gallery, not on crates.io
 python/pbelib/            Python API: docstrings, type hints, py.typed
-scripts/reference/        Fortran program that generates the reference data of the tests
 examples/                 Python scripts of the gallery; those for Rust are in crates/pbelib/examples/
 benchmarks/               run.py writes the tables of the documentation
 docs/                     site: Python guide and API, theory, gallery, benchmarks; build.py
@@ -66,7 +62,7 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 
 ## Main choices
 
-- **State**: `u` is the vector of cell averages, as in pbepack; `y` is the vector of environment variables (concentrations, temperature, volume).
+- **State**: `u` is the vector of cell averages; `y` is the vector of environment variables (concentrations, temperature, volume).
 - **Functions** receive `t` and `y`. In Python they are vectorized: one call with NumPy arrays instead of one call per pair of cells. Common kernels are built in, and need no Python calls. Instead of a function, a number is also accepted.
 - **Caching**: the aggregation and breakage matrices depend on `(t, y)` but not on `u`. They are recomputed only if `t` or `y` changes, and never if the function is `Invariant`, i.e. depends only on the internal coordinate.
 - **Aggregation**: pairs are assigned to cells by binary search, O(n² log n) instead of O(n³).
@@ -77,7 +73,7 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
   - Fragments of the first cell return to it, so breakage has no effect there, except for losses below the grid.
 - **Growth**: upwind fluxes with WENO reconstruction of order 1, 3 or 5 (default). Particles that reach a limit of the grid follow the out-of-domain rule: they leave (default), or stay in the nearest cell.
   - `eps` is 1e-6 times the mean square of the values of each stencil. In a test with two rectangles of heights 1e15 and 1e3, a value based on the maximum of the grid gave oscillations of more than 10 times the height of the small one; with the local value they were below 0.1%.
-  - Next to the limits, HR-WENO takes the function to be constant beyond the grid, which reduces the order to 1. For a crystallizer with 200 uniform cells, this gave an error of 5e-3. With only the stencils inside the grid it is 1e-5. Because these stencils alone cannot avoid discontinuities, a TVD limiter is applied in those cells. It uses the density of the nuclei, `B/g`, at the lower limit.
+  - Next to the limits, a function that is constant beyond the grid would reduce the order to 1. For a crystallizer with 200 uniform cells, this gave an error of 5e-3. With only the stencils inside the grid it is 1e-5. Because these stencils alone cannot avoid discontinuities, a TVD limiter is applied in those cells. It uses the density of the nuclei, `B/g`, at the lower limit.
   - Order 5 still has overshoots of 1% to 4% for peaks of only a few cells.
 - **Source**: a rate `s(x, t, y)`. Nucleation at the lower limit of the grid is part of growth, as a rate `B(t, y)`.
 - **Flow**: one function of `(t, y)` gives the volume and the flow rates, and another one the inlet distribution; `dV/dt = q_in - q_out` by default.
@@ -112,6 +108,9 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 
 ## Errors found in pbepack
 
+The starting point of pbelib was pbepack, an older package in Fortran, with HR-WENO for the growth term. This list
+is kept because it explains several choices above.
+
 *Tested* = reproduced with a small Python replica of the algorithm. *Read* = found by reading the code.
 
 | # | Problem | Evidence | Fix |
@@ -140,5 +139,5 @@ Limitations of the methods that stay, and will be documented: the fixed pivot me
 - **Analytical solutions**: aggregation with constant and sum kernels; breakage with a linear rate and uniform fragments; constant and linear growth; steady state of a mixed crystallizer (exponential distribution), solved with both modes.
 - **Properties**, on random grids and distributions: conservation of the chosen moment, `rhs` of growth proportional to `u`, no particles entering from outside.
 - **Convergence**: the error decreases at the expected order when the grid is refined.
-- **Comparison with pbepack**: reference data generated once, in the mamba environment `fortran`, with the fixed pbepack and HR-WENO 0.2.0; compared only where pbelib does not correct an error of pbepack. For growth, this means interior cells and the reconstruction of HR-WENO, which is available only in the tests. WENO on non-uniform grids is also compared directly with HR-WENO 0.2.0.
+- **No stored results**: during the development, the results were also compared with those of pbepack and HR-WENO 0.2.0. These tests were removed once the solutions and properties above covered the same code.
 - **Commands**: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `uv run pytest`, `uv run ruff check .`, `uv run pyrefly check`, and the documentation build.
