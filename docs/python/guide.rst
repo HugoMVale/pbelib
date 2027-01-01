@@ -59,7 +59,8 @@ environment, such as concentrations or temperature. They can be given in three f
 - a number, if they are constant;
 - a function of ``(x, t, y)``, or ``(x1, x2, t, y)`` for the aggregation frequency;
 - `Invariant` with a function of ``x``, or ``(x1, x2)``, if they do not depend on `t` or `y`. It is
-  evaluated only once, which is faster. This matters most for the distribution of fragments.
+  evaluated only once, when the equation is created, which is faster. This matters most for the distribution
+  of fragments.
 
 The functions must be *vectorized*: `x` is an array, and the result must be an array with the same shape,
 or a number. Use the functions of NumPy, and :func:`numpy.where` instead of ``if``:

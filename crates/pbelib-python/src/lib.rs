@@ -56,6 +56,11 @@ fn solve_error(error: pbelib::Error) -> PyErr {
     })
 }
 
+/// Convert a number that must be positive. Negative numbers become 0, which the library rejects too.
+fn count(number: i64) -> usize {
+    usize::try_from(number).unwrap_or(0)
+}
+
 fn rule(keep: bool) -> OutOfDomain {
     if keep {
         OutOfDomain::Move
@@ -76,26 +81,26 @@ impl Grid1 {
     }
 
     #[staticmethod]
-    fn linear(xmin: f64, xmax: f64, ncells: usize) -> PyResult<Self> {
-        let grid = pbelib::Grid1::linear(xmin, xmax, ncells);
+    fn linear(xmin: f64, xmax: f64, ncells: i64) -> PyResult<Self> {
+        let grid = pbelib::Grid1::linear(xmin, xmax, count(ncells));
         grid.map(Self).map_err(to_python)
     }
 
     #[staticmethod]
-    fn bilinear(xmin: f64, xcross: f64, xmax: f64, ncells: [usize; 2]) -> PyResult<Self> {
-        let grid = pbelib::Grid1::bilinear(xmin, xcross, xmax, ncells);
+    fn bilinear(xmin: f64, xcross: f64, xmax: f64, ncells: [i64; 2]) -> PyResult<Self> {
+        let grid = pbelib::Grid1::bilinear(xmin, xcross, xmax, ncells.map(count));
         grid.map(Self).map_err(to_python)
     }
 
     #[staticmethod]
-    fn logarithmic(xmin: f64, xmax: f64, ncells: usize) -> PyResult<Self> {
-        let grid = pbelib::Grid1::logarithmic(xmin, xmax, ncells);
+    fn logarithmic(xmin: f64, xmax: f64, ncells: i64) -> PyResult<Self> {
+        let grid = pbelib::Grid1::logarithmic(xmin, xmax, count(ncells));
         grid.map(Self).map_err(to_python)
     }
 
     #[staticmethod]
-    fn geometric(xmin: f64, xmax: f64, ratio: f64, ncells: usize) -> PyResult<Self> {
-        let grid = pbelib::Grid1::geometric(xmin, xmax, ratio, ncells);
+    fn geometric(xmin: f64, xmax: f64, ratio: f64, ncells: i64) -> PyResult<Self> {
+        let grid = pbelib::Grid1::geometric(xmin, xmax, ratio, count(ncells));
         grid.map(Self).map_err(to_python)
     }
 
@@ -156,10 +161,8 @@ impl Pbe1 {
             builder = builder.breakage(term.moment(moment).out_of_domain(rule(keep)));
         }
         for (rate, nucleation, order, keep) in growth {
-            // A negative order is as invalid as 0
-            let order = usize::try_from(order).unwrap_or(0);
             let mut term = Growth::from_function(Call::from(rate))
-                .order(order)
+                .order(count(order))
                 .out_of_domain(rule(keep));
             if let Some(nucleation) = nucleation {
                 term = term.nucleation_from_function(Call::from(nucleation));
@@ -222,7 +225,7 @@ impl Pbe1 {
         rtol: f64,
         atol_u: Option<f64>,
         atol_y: Option<Values>,
-        max_steps: usize,
+        max_steps: i64,
     ) -> PyResult<SolutionData<'py>> {
         let (u0, y0) = (u0.as_slice()?.to_vec(), y0.as_slice()?.to_vec());
         let times = t_eval
@@ -236,7 +239,7 @@ impl Pbe1 {
         let mut options = pbelib::Options::default()
             .method(method)
             .rtol(rtol)
-            .max_steps(max_steps);
+            .max_steps(count(max_steps));
         if let Some(atol) = atol_u {
             options = options.atol_u(atol);
         }

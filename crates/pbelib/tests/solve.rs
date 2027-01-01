@@ -318,7 +318,7 @@ fn stop_condition_that_stays_zero() {
     for method in METHODS {
         let expected = solve(&mut pbe, &Problem::new((0.0, 10.0), [1.0]), method);
         assert_eq!(expected.times()[expected.len() - 1], 10.0);
-        let mut run = |f: Box<dyn Fn(f64) -> f64>| {
+        let mut run = |f: Box<dyn Fn(f64) -> f64 + Send + Sync>| {
             let problem = Problem::new((0.0, 10.0), [1.0]).stop_when(move |t, _, _| f(t));
             solve(&mut pbe, &problem, method)
         };
@@ -408,6 +408,30 @@ fn long_times() {
     let problem = Problem::new((0.0, 1e20), u0).stop_when(|t, _, _| t - 2.0);
     let solution = solve(&mut pbe, &problem, Method::Tsit45);
     assert_close(*solution.times().last().unwrap(), 2.0, 1e-9);
+}
+
+/// Problems can be shared by threads, for example to compare several equations.
+#[test]
+fn threads() {
+    let grid = Grid1::linear(0.0, 1.0, 1).unwrap();
+    let problem = Problem::new((0.0, 1.0), [1.0])
+        .y0([0.0])
+        .dydt(|_, u, _, dydt| dydt[0] = u[0])
+        .stop_when(|_, u, _| u[0] - 10.0);
+    std::thread::scope(|scope| {
+        for rate in [1.0, 2.0] {
+            let (grid, problem) = (&grid, &problem);
+            scope.spawn(move || {
+                let mut pbe = Pbe1::builder(grid.clone())
+                    .source(Source::new(move |_, _, _| rate))
+                    .build()
+                    .unwrap();
+                let solution = solve(&mut pbe, problem, Method::Bdf);
+                assert_eq!(solution.grid(), grid);
+                assert_close(solution.u(solution.len() - 1)[0], 1.0 + rate, 1e-6);
+            });
+        }
+    });
 }
 
 /// Without given times, the solution has the initial time and all steps.
@@ -544,6 +568,7 @@ fn invalid_problems() {
         default().rtol(0.0),
         default().rtol(1.0),
         default().rtol(nan),
+        default().max_steps(0),
         default().atol_u(0.0),
         default().atol_u(nan),
         default().atol_y([1.0, 1.0]),

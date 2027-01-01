@@ -1,5 +1,6 @@
 """Terms of the population balance equation."""
 
+import operator
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal
@@ -120,6 +121,7 @@ class Daughters:
         Daughters
             Fragments for `Breakage`.
         """
+        number = operator.index(number)
         if number < 2:
             raise ValueError(f"`number` must be at least 2, not {number}")
         return cls._create([(1 / number, float(number))], f"equal({number})")

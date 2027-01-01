@@ -96,7 +96,8 @@ impl Aggregation {
     ///
     /// # Errors
     ///
-    /// If the grid has negative values, or if the moment is not finite and positive.
+    /// If the grid has negative values, if the moment is not finite and positive, or if the frequency is
+    /// [`Invariant`](crate::function::Invariant) and not valid.
     pub fn on(self, grid: &Grid1) -> Result<AggregationTerm> {
         AggregationTerm::new(self, grid)
     }
@@ -145,7 +146,7 @@ impl AggregationTerm {
                 targets.push(pivots.assign(pivots.volumes[j] + pivots.volumes[k]));
             }
         }
-        Ok(Self {
+        let mut term = Self {
             validity: Validity::new(definition.frequency.is_invariant()),
             frequency: definition.frequency,
             widths: grid.widths().to_vec(),
@@ -156,7 +157,12 @@ impl AggregationTerm {
             numbers: vec![0.0; n],
             birth: vec![0.0; n + 2],
             death: vec![0.0; n],
-        })
+        };
+        if term.frequency.is_invariant() {
+            // Errors can be found now, and the values are kept
+            term.update_values(0.0, &[])?;
+        }
+        Ok(term)
     }
 
     /// Compute the rates of birth and death.

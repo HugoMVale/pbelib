@@ -67,6 +67,15 @@ def test_errors():
         Grid1([[0, 1]])
     with pytest.raises(ValueError, match="xmin"):
         Grid1.logarithmic(0, 1, 5)
+    for ncells in (0, -1):
+        for create in (
+            lambda n: Grid1.linear(0, 1, n),
+            lambda n: Grid1.bilinear(0, 1, 2, (2, n)),
+            lambda n: Grid1.logarithmic(1, 2, n),
+            lambda n: Grid1.geometric(0, 1, 1.1, n),
+        ):
+            with pytest.raises(ValueError, match="ncells"):
+                create(ncells)
     grid = Grid1.linear(0, 1, 2)
     with pytest.raises(ValueError, match="2"):
         grid.moment([1, 2, 3], 0)

@@ -314,7 +314,7 @@ class Pbe1:
             ``rtol/1000`` of the initial value. If that is 0, the change with the initial
             derivative is used instead, or 1 if that is 0 too.
         max_steps : int, default 100000
-            Maximum number of steps. More are an error.
+            Maximum number of steps, at least 1. More are an error.
 
         Returns
         -------

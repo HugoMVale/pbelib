@@ -25,7 +25,7 @@ the tag are all from the same commit.
 ## Every release
 
 1. In a pull request, set `version` in `Cargo.toml` and write the entry `## x.y.z` in `CHANGELOG.md`.
-   Run `cargo update --workspace` and `uv lock` to update the lock files.
+   Set `version` and `date-released` in `CITATION.cff`, with the day of the publication. Run `cargo update --workspace` and `uv lock` to update the lock files.
 2. After it is merged, start the workflow *Release* on `main` with the option *publish*. It runs all tests,
    builds and tests the packages, publishes them, and creates the tag and the release on GitHub. If this version
    is already on crates.io, that step is skipped.

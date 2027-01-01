@@ -120,7 +120,7 @@ test.
 
 - [x] Review of the whole code
 - [x] Release workflow: wheels, crates.io, PyPI; started by hand
-- [x] Corrections after the [audit](AUDIT-0.1.0.md), findings 1 to 8 and 10 to 12
+- [x] Corrections after the [audit](AUDIT-0.1.0.md), findings 1 to 8 and 10 to 13
 - [ ] Hugo: workflow *Release* without *publish*, green for the commit to publish
 - [ ] Hugo: first version of the crate published by hand from that commit, then trusted publishing on crates.io
 - [ ] Hugo: trusted publishing on PyPI (pending publisher)
@@ -201,3 +201,5 @@ code in both guides is tested.
 | 2027-01-01 | The smallest step of the solver is relative to the time reached, not to the whole time, so long integrations work |
 | 2027-01-01 | No option for the largest step yet; the guides explain how to divide the integration at sudden changes |
 | 2027-01-01 | The comparisons with pbepack and HR-WENO, their data and the Fortran program are removed. They were useful during the development; analytical solutions and conservation laws now cover the same code |
+| 2027-01-01 | All functions that do not depend on `t` or `y` are evaluated in `build`, so that errors are found early. Before, this was only done for breakage |
+| 2027-01-01 | Rust: the functions of `Problem` must be `Send + Sync`, as those of the terms. Adding this after the release would break code of the users |

@@ -75,13 +75,14 @@ let growth = Growth::new(move |_x, _t, y| rate * y[0].max(0.0).powf(order));
 Here, `max` is needed because solvers try slightly negative concentrations when one goes to 0, and a fractional power
 of them is NaN. Negative frequencies and nucleation rates are taken as 0 by the library.
 
-The closures must be `Send + Sync + 'static`, so an equation can be moved to another thread.
+The closures must be `Send + Sync + 'static`, so an equation can be moved to another thread. This is also true for those
+of [`Problem`].
 
 ## Functions that do not depend on time or environment
 
 The library evaluates a closure again each time that `t` or `y` changes. For aggregation, this means every pair of
 cells. If the function depends only on the internal coordinate, wrap it in [`Invariant`], and it is evaluated only
-once. The functions of [`kernels`](crate::kernels) already do this.
+once, when the equation is built. The functions of [`kernels`](crate::kernels) already do this.
 
 ```
 use pbelib::function::Invariant;

@@ -277,7 +277,11 @@ def test_wrong_results():
     with pytest.raises(TypeError, match="growth rate returned None"):
         Pbe1(grid, growth=Growth(lambda x, t, y: None)).rhs(0, u)  # type: ignore
     with pytest.raises(ValueError, match="aggregation frequency.*negative"):
-        Pbe1(grid, aggregation=Aggregation(-1.0)).rhs(0, u)
+        Pbe1(grid, aggregation=Aggregation(-1.0))
+    with pytest.raises(ValueError, match="nucleation rate.*negative"):
+        Pbe1(grid, growth=Growth(1, nucleation=-1.0))
+    with pytest.raises(ValueError, match="source rate"):
+        Pbe1(grid, source=Source(np.nan))
     with pytest.raises(ValueError, match="source"):
         Pbe1(grid, source=Source(lambda x, t, y: np.nan)).rhs(0, u)
     with pytest.raises(ValueError, match="volume"):
@@ -300,6 +304,8 @@ def test_invalid_arguments():
             Pbe1(grid, growth=Growth(1, order=order))
     with pytest.raises(ValueError, match="at least 2"):
         Daughters.equal(1)
+    with pytest.raises(TypeError, match="integer"):
+        Daughters.equal(2.5)  # type: ignore
     with pytest.raises(TypeError, match="class methods"):
         Daughters()
     pbe = Pbe1(grid, source=Source(1))

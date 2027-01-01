@@ -147,11 +147,14 @@ impl Flow {
     ///
     /// # Errors
     ///
-    /// Currently none. The result is the same type as for other terms.
+    /// If the density of the inflow is [`Invariant`](crate::function::Invariant) and not valid.
     pub fn on(self, grid: &Grid1) -> Result<FlowTerm> {
         Ok(FlowTerm {
             state: self.state,
-            inlet: self.inlet.map(|density| Averages::new(density, grid)),
+            inlet: self
+                .inlet
+                .map(|density| Averages::new("inlet density", density, grid))
+                .transpose()?,
             net: vec![0.0; grid.ncells()],
         })
     }
@@ -193,7 +196,7 @@ impl FlowTerm {
             *net = -dilution * u;
         }
         if let Some(inlet) = &mut self.inlet {
-            let density = inlet.update("inlet density", t, y)?;
+            let density = inlet.update(t, y)?;
             for (net, density) in self.net.iter_mut().zip(density) {
                 *net += state.inflow / state.volume * density;
             }
