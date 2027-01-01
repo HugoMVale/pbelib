@@ -2,9 +2,8 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** all code of version 0.1 is merged, but nothing is published yet. The documentation is
-extended first, in M10 to M12. Then the remaining steps of [M9](#m9-release-01) are Hugo's, see
-[RELEASE.md](RELEASE.md).
+**Current state:** all code and documentation of version 0.1 is merged, and the site is deployed, but nothing is
+published yet. The remaining steps of [M9](#m9-release-01) are Hugo's, see [RELEASE.md](RELEASE.md).
 
 ## How it works
 
@@ -30,7 +29,7 @@ extended first, in M10 to M12. Then the remaining steps of [M9](#m9-release-01) 
 | M9 Release 0.1 | M8, and M12 to publish | merged, not published |
 | M10 Rust documentation | M9 | done |
 | M11 Gallery | M10 | done |
-| M12 Interactive gallery | M11 | in review |
+| M12 Interactive gallery | M11 | done |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
