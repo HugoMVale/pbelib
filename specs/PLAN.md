@@ -2,8 +2,9 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** all code of version 0.1 is merged, but nothing is published yet. The remaining steps are
-Hugo's: see [M9](#m9-release-01) and [RELEASE.md](RELEASE.md).
+**Current state:** all code of version 0.1 is merged, but nothing is published yet. The documentation is
+extended first, in M10 to M12. Then the remaining steps of [M9](#m9-release-01) are Hugo's, see
+[RELEASE.md](RELEASE.md).
 
 ## How it works
 
@@ -26,7 +27,10 @@ Hugo's: see [M9](#m9-release-01) and [RELEASE.md](RELEASE.md).
 | M6 Standalone mode | M5 | done |
 | M7 Python | M6 | done |
 | M8 Documentation | M7 | done |
-| M9 Release 0.1 | M8 | merged, not published |
+| M9 Release 0.1 | M8, and M12 to publish | merged, not published |
+| M10 Rust documentation | M9 | in review |
+| M11 Gallery | M10 | |
+| M12 Interactive gallery | M11 | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -123,6 +127,33 @@ test.
 
 **Done when** Hugo approves, and the package is published.
 
+## M10 Rust documentation
+
+- [x] Prototype: pbelib with `solver` in WebAssembly, for M12
+- [x] User guide for Rust, in rustdoc
+- [x] Site for both languages, with the rustdoc of `main`
+- [x] One command that builds the site and checks the links between its parts
+
+**Done when** a Rust user can go from the home page to a solved equation without reading Python, and all
+code in both guides is tested.
+
+## M11 Gallery
+
+- [ ] Pages with figures and code: aggregation, breakage, both together, growth of sharp peaks, seeded batch
+  crystallizer, continuous crystallizer
+- [ ] Index with a drawing of each process
+- [ ] Rust examples: aggregation, breakage, continuous crystallizer
+
+**Done when** all 6 cases are on the site, and every script and example is tested.
+
+## M12 Interactive gallery
+
+- [ ] Crate `pbelib-wasm`, with one function per case; not published
+- [ ] Interactive figures with parameters, time and a drawing of the particles; static figures as fallback
+- [ ] Test in a browser, in CI
+
+**Done when** all 6 cases work on the deployed site, and the browser test passes in CI.
+
 ## Decision log
 
 | Date | Decision |
@@ -160,3 +191,6 @@ test.
 | 2027-01-01 | Negative frequencies and nucleation rates are taken as 0, because solvers try slightly negative concentrations. If the function is invariant, they are an error |
 | 2027-01-01 | Python: an equation can be used by several threads, and by the functions given to its own `solve`. Another native object is created if the first is in use |
 | 2027-01-01 | The first version of the crate is published by hand, because crates.io requires it. Later ones, and all versions on PyPI, are published by the release workflow |
+| 2027-01-01 | The guide for Rust is in rustdoc, not on the site, so that docs.rs has it for each version and `cargo test` runs its examples |
+| 2027-01-01 | The gallery is interactive, with pbelib in WebAssembly. Prototype: `diffsol` works without changes, the results are those of the native library to rounding, the module has 136 kB compressed, and typical cases with 100 cells take 2 to 35 ms |
+| 2027-01-01 | Version 0.1.0 is published after M12, because docs.rs shows the documentation that is in each version |

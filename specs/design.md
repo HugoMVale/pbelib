@@ -39,7 +39,8 @@ python/pbelib/            Python API: docstrings, type hints, py.typed
 scripts/reference/        Fortran program that generates the reference data of the tests
 examples/                 scripts shown in the documentation
 benchmarks/               run.py writes the tables of the documentation
-tests/python/  docs/  specs/{design.md, PLAN.md}
+docs/                     site: Python guide and API, theory, examples, benchmarks; build.py
+tests/python/  specs/{design.md, PLAN.md}
 ```
 
 ## Interface
@@ -102,7 +103,8 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 
 - Rust: edition 2024, a declared minimum version, rustfmt, clippy with warnings as errors, `cargo-deny`, `cargo llvm-cov`.
 - Python: at least 3.12, `uv`, maturin (one abi3 wheel per platform), Ruff, Pyrefly, pytest, pre-push hooks, as in `homotopylib`.
-- CI: `test.yml` (Rust on Linux, macOS and Windows; Python lowest and highest versions; coverage), `docs.yml` (Sphinx on GitHub Pages; Rust API on docs.rs), `release.yml` (wheels, crates.io, PyPI; started by hand).
+- CI: `test.yml` (Rust on Linux, macOS and Windows; Python lowest and highest versions; coverage), `docs.yml` (site on GitHub Pages), `release.yml` (wheels, crates.io, PyPI; started by hand).
+- Documentation: each language has a guide in its own style, tested by its own tools. That for Python is on the site (Sphinx, doctest), and that for Rust in rustdoc (`pbelib::guide`, `cargo test`), so docs.rs has it for each version. Theory, examples and benchmarks are shared. The site also has the rustdoc of `main`, below `rust/`.
 - MIT licence, `AGENTS.md`, `CHANGELOG.md`, `CITATION.cff`, Dependabot.
 
 ## Errors found in pbepack

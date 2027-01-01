@@ -17,7 +17,11 @@
   `crates/pbelib/tests/`.
 - `scripts/reference/`: Fortran program that generates `crates/pbelib/tests/data/pbepack.json` with
   pbepack and HR-WENO. It needs the mamba environment `fortran`; the command is in `app/main.f90`.
-- `docs/`: documentation for users, in reStructuredText. The examples in `docs/guide.rst` are tested.
+- `docs/`: the site, in reStructuredText. `docs/python/` is for Python, `docs/rust.rst` leads to rustdoc, and
+  the rest is for both languages. The examples in `docs/python/guide.rst` and in `README.md` are tested.
+- `crates/pbelib/src/guide.md`: the user guide for Rust, part of rustdoc. If a function or its use changes,
+  update both guides; each is written in the style of its language.
+- `docs/build.py` builds the site and the rustdoc below it, and checks the links between them.
 - `examples/`: scripts shown in the documentation, with their figures. `benchmarks/run.py` writes the
   tables of `docs/benchmarks.rst`; run it again if the speed or the methods change.
 
@@ -32,7 +36,7 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv run pyrefly check
-uv run --group docs sphinx-build -W --keep-going docs docs/_build
+uv run --group docs docs/build.py
 uv run pre-commit install    # runs the lint and type checks before each push
 ```
 

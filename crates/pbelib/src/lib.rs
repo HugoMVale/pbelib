@@ -1,9 +1,13 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
+// docs.rs shows which items need a feature
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod error;
 pub mod function;
 mod grid;
+#[cfg(feature = "solver")]
+pub mod guide;
 pub mod kernels;
 mod pbe;
 mod quadrature;

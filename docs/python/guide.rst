@@ -158,7 +158,7 @@ Choice of the method
   aggregation, and for growth on linear grids. For stiff problems, it needs very many steps.
 
 If in doubt, try both, and compare ``solution.statistics`` and the time they take. See also the
-:doc:`benchmarks`.
+:doc:`/benchmarks`.
 
 Embedded mode
 -------------
@@ -180,7 +180,7 @@ If there are variables of the environment, put them after `u` in the state, and 
 ...     return np.concatenate([pbe.rhs(t, u, y), -y * grid.moment(u, 0)])
 >>> result = solve_ivp(rhs, (0, 1), np.append(u0, 1.0), method="LSODA")
 
-Steady states can be found directly, by solving ``rhs = 0``, see :doc:`examples/crystallizer`.
+Steady states can be found directly, by solving ``rhs = 0``, see :doc:`/examples/crystallizer`.
 
 Accuracy
 --------
@@ -189,6 +189,6 @@ There are two independent errors, and the largest one decides:
 
 - that of the integration in time, controlled by `rtol`, `atol_u` and `atol_y`;
 - that of the grid, which is usually larger. To estimate it, repeat the calculation with twice as many
-  cells. The :doc:`benchmarks` show typical values.
+  cells. The :doc:`/benchmarks` show typical values.
 
-The limits of the methods are described in :doc:`theory`.
+The limits of the methods are described in :doc:`/theory`.
