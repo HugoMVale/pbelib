@@ -863,7 +863,6 @@ name = "pbelib"
 version = "0.1.0"
 dependencies = [
  "diffsol",
- "serde_json",
 ]
 
 [[package]]

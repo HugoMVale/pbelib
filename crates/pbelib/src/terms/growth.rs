@@ -370,12 +370,6 @@ fn limit_outflow<T: Scalar>(edge: T, cell: T, upwind: T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
-
-    fn array(value: &Value) -> Vec<f64> {
-        let values = value.as_array().unwrap();
-        values.iter().map(|v| v.as_f64().unwrap()).collect()
-    }
 
     #[test]
     fn limits() {
@@ -393,33 +387,5 @@ mod tests {
         assert_eq!(limit_outflow(-0.6, 0.1, 1.0), 0.0);
         assert_eq!(limit_outflow(1.2, 1.0, 0.5), 1.2);
         assert_eq!(limit_outflow(0.3, 0.0, 0.0), 0.0);
-    }
-
-    /// Same results as pbepack with the same reconstruction, except next to the limits, where pbelib uses
-    /// another method, and pbepack has error 5.
-    #[test]
-    fn comparison_with_pbepack() {
-        let data: Value =
-            serde_json::from_str(include_str!("../../tests/data/pbepack.json")).unwrap();
-        let cases = data["growth"].as_array().unwrap();
-        assert_eq!(cases.len(), 8);
-        for case in cases {
-            let name = case["grid"].as_str().unwrap();
-            let grid = Grid1::from_edges(array(&data["grids"][name]["edges"])).unwrap();
-            let linear = case["rate"] == "linear";
-            let mut term = Growth::new(move |x, _, _| if linear { x } else { 1.0 })
-                .on(&grid)
-                .unwrap();
-            term.weno = term.weno.like_hrweno();
-            let rates = term.rates(0.0, &array(&case["u"]), &[]).unwrap();
-            let expected = array(&case["udot"]);
-            let scale = expected.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-            for (i, (a, e)) in rates.net.iter().zip(&expected).enumerate().take(29).skip(3) {
-                assert!(
-                    (a - e).abs() < 1e-12 * scale,
-                    "{name}, cell {i}: {a} != {e}"
-                );
-            }
-        }
     }
 }

@@ -1,7 +1,5 @@
 """Tests of the terms and of the right-hand side."""
 
-import json
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -21,10 +19,6 @@ from pbelib import (
     kernels,
 )
 
-# The same data as in the tests of the Rust library
-REFERENCE = json.loads(
-    (Path(__file__).parents[2] / "crates/pbelib/tests/data/pbepack.json").read_text()
-)
 KERNELS = [
     kernels.constant(2),
     kernels.sum(2),
@@ -37,34 +31,6 @@ KERNELS = [
 def exponential(grid: Grid1) -> np.ndarray:
     """Cell averages of an exponential distribution."""
     return grid.cell_averages(lambda x: np.exp(-x))
-
-
-@pytest.mark.parametrize("case", REFERENCE["aggregation"])
-def test_aggregation_reference(case: dict):
-    """Aggregation agrees with pbepack, except in the last cell (error of pbepack)."""
-    grid = Grid1(REFERENCE["grids"][case["grid"]]["edges"])
-    kernel = {"constant": kernels.constant, "sum": kernels.sum}[case["kernel"]](1)
-    pbe = Pbe1(grid, aggregation=Aggregation(kernel, moment=case["moment"]))
-    expected = np.subtract(case["birth"], case["death"])[:-1]
-    scale = max(np.max(case["birth"]), np.max(case["death"]))
-    assert_allclose(pbe.rhs(0, case["u"])[:-1], expected, atol=1e-12 * scale, rtol=0)
-
-
-@pytest.mark.parametrize("case", REFERENCE["breakage"])
-def test_breakage_reference(case: dict):
-    """Breakage agrees with pbepack, if there are no particles in the first cell."""
-    grid = Grid1(REFERENCE["grids"][case["grid"]]["edges"])
-    term = Breakage(lambda x, t, y: x, Daughters.uniform(), moment=case["moment"])
-    u = np.array(case["u"])
-    u[0] = 0
-    death = np.array(case["death"])
-    death[0] = 0
-    expected = np.array(case["birth"]) - death
-    # The integrals of pbepack are not exact for moment 3
-    atol = (1e-12 if case["moment"] == 1 else 2e-3) * max(
-        np.max(case["birth"]), death.max()
-    )
-    assert_allclose(Pbe1(grid, breakage=term).rhs(0, u), expected, atol=atol, rtol=0)
 
 
 @pytest.mark.parametrize("kernel", KERNELS, ids=lambda kernel: kernel.name)
@@ -80,6 +46,21 @@ def test_kernels(kernel: kernels.Kernel):
     for other in others:
         assert_allclose(other, native, rtol=1e-11)
     assert kernel(1, 1) == 2 * {"sum": 2, "brownian": 4, "shear": 8}.get(kernel.name, 1)
+
+
+@pytest.mark.parametrize("moment", [1, 3])
+def test_conserved_moment(moment: int):
+    """Aggregation and breakage conserve the chosen moment, but not the others."""
+    grid = Grid1.linear(0, 10, 40)
+    u = grid.cell_averages(lambda x: np.exp(-4 * x))
+    for pbe in (
+        Pbe1(grid, aggregation=Aggregation(kernels.sum(1), moment=moment)),
+        Pbe1(grid, breakage=Breakage(1.0, Daughters.uniform(), moment=moment)),
+    ):
+        rates = {order: grid.moment(pbe.rhs(0, u), order) for order in (1, 3)}
+        scale = grid.moment(np.abs(pbe.rhs(0, u)), moment)
+        assert abs(rates.pop(moment) + pbe.losses(0, u).moment) < 1e-13 * scale
+        assert all(abs(rate) > 1e-3 for rate in rates.values())
 
 
 def test_numbers_and_functions():

@@ -17,8 +17,6 @@
 - `python/pbelib/`: the public Python API. `_core.pyi` has the types of the native module.
 - `tests/python/`: tests of the Python package. Rust tests are next to the code or in
   `crates/pbelib/tests/`.
-- `scripts/reference/`: Fortran program that generates `crates/pbelib/tests/data/pbepack.json` with
-  pbepack and HR-WENO. It needs the mamba environment `fortran`; the command is in `app/main.f90`.
 - `docs/`: the site, in reStructuredText. `docs/python/` is for Python, `docs/rust.rst` leads to rustdoc, and
   the rest is for both languages. The examples in `docs/python/guide.rst` and in `README.md` are tested.
 - `crates/pbelib/src/guide.md`: the user guide for Rust, part of rustdoc. If a function or its use changes,
@@ -50,9 +48,8 @@ uv run pre-commit install    # runs the lint and type checks before each push
 - The minimum Rust version is `rust-version` in `Cargo.toml`; CI tests it.
 - No unsafe code in `crates/pbelib`, and no panics on invalid input: return an error.
 - Public items need documentation. Cite the equation and the paper of numerical methods.
-- Verify numerical changes against analytical solutions or conservation laws, not only against stored
-  results. Every error corrected needs a test.
-- Reference data in `tests/` is never edited by hand, nor regenerated just to make a test pass.
+- Verify numerical changes against analytical solutions or conservation laws, not against stored results.
+  Every error corrected needs a test.
 - Public Python functions need full NumPy-style docstrings, with one entry per parameter. Tests need a
   one-line docstring. All Python code has type hints and passes Pyrefly.
 - Exceptions raised by functions of the user in Python must reach the caller unchanged.

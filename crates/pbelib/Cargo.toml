@@ -22,9 +22,6 @@ solver = ["dep:diffsol"]
 [dependencies]
 diffsol = { version = "0.20", default-features = false, features = ["nalgebra"], optional = true }
 
-[dev-dependencies]
-serde_json = "1"
-
 [package.metadata.docs.rs]
 all-features = true
 

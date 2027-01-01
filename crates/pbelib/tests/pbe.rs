@@ -227,8 +227,8 @@ fn steady_state_with_newton() {
     assert_all_close(&u, &exact, 1e-3);
 }
 
-/// Error 8 of pbepack: the flow was ignored. Here, a stirred tank that is being filled, with the volume
-/// `y[0]`: the number of particles in the tank is `N = V0 u0 + q u_in t`.
+/// A stirred tank that is being filled, with the volume `y[0]`: the number of particles in the tank is
+/// `N = V0 u0 + q u_in t`.
 #[test]
 fn filling_tank() {
     let grid = Grid1::linear(0.0, 1.0, 1).unwrap();
