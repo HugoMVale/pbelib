@@ -20,6 +20,8 @@ use crate::terms::{Jacobian, Losses};
 const DEFAULT_ATOL: f64 = 1e-3;
 /// Step of the finite differences for the environment, relative to the values.
 const DIFFERENCE: f64 = 1e-7;
+const SMALL_STEPS: &str = "the steps became too small; the solution may become infinite, or the absolute \
+                           tolerances may be too small";
 
 /// Function for the derivatives of the environment variables, `dy/dt = f(t, u, y)`. A closure is
 /// converted by [`Problem::dydt`].
@@ -95,6 +97,10 @@ pub struct Problem {
 impl Problem {
     /// Define a problem by the initial and final time, and the initial cell averages of the number
     /// density. The final time must be larger than the initial time.
+    ///
+    /// The solver can step over short events, such as a source that is active only for a small part of
+    /// this time. Divide the integration at such times, see the
+    /// [guide](crate::guide#sudden-changes).
     #[must_use]
     pub fn new(tspan: (f64, f64), u0: impl Into<Vec<f64>>) -> Self {
         Self {
@@ -711,9 +717,7 @@ impl<'a> Guard<'a> {
         result.map_err(|error| {
             self.failure(match error {
                 DiffsolError::OdeSolverError(OdeSolverError::StepSizeTooSmall { .. }) => {
-                    "the steps became too small; the solution may become infinite, or the absolute \
-                     tolerances may be too small"
-                        .into()
+                    SMALL_STEPS.into()
                 }
                 DiffsolError::OdeSolverError(OdeSolverError::TooManyErrorTestFailures {
                     ..
@@ -804,6 +808,9 @@ impl Pbe1 {
         let mut equations = guard.check(equations)?;
         // `integrate` counts the steps
         equations.ode_options.max_number_timesteps = usize::MAX;
+        // The default is absolute, and too large for the first steps of a long integration. Its purpose is
+        // that every step advances the time, which is checked by `integrate`
+        equations.ode_options.min_timestep = f64::MIN_POSITIVE;
         let solution = Solution {
             grid,
             times: Vec::new(),
@@ -864,6 +871,10 @@ where
             OdeSolverStopReason::InternalTimestep => solver.state().t,
         };
         let previous = guard.time.replace(reached);
+        let small = reached - previous < f64::EPSILON * reached;
+        if small && matches!(reason, OdeSolverStopReason::InternalTimestep) {
+            return Err(guard.failure(SMALL_STEPS.into()));
+        }
         let time = guard.system.borrow().time(reached);
         let store = |solution: &mut Solution, t: f64, s: f64| -> Result<()> {
             let state = guard.check(solver.interpolate(s))?;

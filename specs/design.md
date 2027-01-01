@@ -91,7 +91,8 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
   - Tested with a prototype (aggregation with 100 and 300 cells, frequency given by a Python function, BDF, ESDIRK and explicit methods). Exceptions of the Python function reach the caller unchanged, also in the first evaluation; NaN ends with an error; the stop condition works; the mass is conserved to rounding.
   - The explicit method was 6 to 19 times faster than BDF for pure aggregation, which is not stiff. The choice of the method matters, and must be documented.
   - It brings about 100 other crates and needs Rust 1.90.
-  - The time of the solver goes from 0 to 1, because `diffsol` has absolute values for the first step and the smallest one. Otherwise, the result would depend on the unit of time.
+  - The time of the solver goes from 0 to 1, because `diffsol` has absolute values for the first step and the smallest one. Otherwise, the result would depend on the unit of time. Its absolute limit for the smallest step is not used, because a long integration can begin with very small steps. Instead, a step must advance the time by more than its rounding error.
+  - There is no largest step, so short events can be missed. The guides explain how to divide the integration. An option can come later.
   - There is one relative tolerance, and separate absolute tolerances for `u` and `y`. The default for `u` is different for each cell: the density for which the cell has a fraction `rtol/1000` of the initial moments of order 0 to 3. One value for all cells would ignore the large particles, which are few but can have most of the mass.
   - The losses out of the domain are part of the state, with exact derivatives, but do not affect the steps. The balances of the conserved moment, and of the number of particles for growth, are therefore exact to rounding.
   - The derivatives of the environment, and those with respect to `y`, are computed by finite differences.

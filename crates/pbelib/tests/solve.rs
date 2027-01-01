@@ -379,6 +379,37 @@ fn example_of_the_readme() {
     assert!(numbers[solution.len() - 1] < numbers[0]);
 }
 
+/// The first steps can be much smaller than the rounding error of the final time.
+#[test]
+fn long_times() {
+    let grid = Grid1::logarithmic(1e-3, 20.0, 20).unwrap();
+    let u0 = exponential(&grid);
+    let mass = grid.moment(&u0, 1.0).unwrap();
+    let mut pbe = Pbe1::builder(grid)
+        .breakage(Breakage::new(|x, _, _| x, Daughters::uniform()))
+        .build()
+        .unwrap();
+    let short = Problem::new((0.0, 2.0), u0.clone()).times([1.0, 2.0]);
+    let expected = solve(&mut pbe, &short, Method::Bdf);
+    for end in [1e9, 1e12, 1e15, 1e20, 1e30] {
+        let problem = Problem::new((0.0, end), u0.clone()).times([1.0, 2.0, end]);
+        let solution = solve(&mut pbe, &problem, Method::Bdf);
+        assert!(solution.statistics().steps < 2000);
+        for i in 0..2 {
+            for (a, e) in solution.u(i).iter().zip(expected.u(i)) {
+                assert!((a - e).abs() < 1e-4 * u0[0], "{end}: {a} != {e}");
+            }
+        }
+        // In the end, only the first cell has particles, or all have left
+        let total = solution.moments(1.0).unwrap()[2] + solution.losses()[2].moment;
+        assert_close(total, mass, 1e-11);
+    }
+    // The explicit method needs small steps always, but not because of the final time
+    let problem = Problem::new((0.0, 1e20), u0).stop_when(|t, _, _| t - 2.0);
+    let solution = solve(&mut pbe, &problem, Method::Tsit45);
+    assert_close(*solution.times().last().unwrap(), 2.0, 1e-9);
+}
+
 /// Without given times, the solution has the initial time and all steps.
 #[test]
 fn times_of_the_steps() {

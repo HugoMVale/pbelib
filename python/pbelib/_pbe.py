@@ -278,7 +278,9 @@ class Pbe1:
         Parameters
         ----------
         tspan : tuple of float
-            Initial and final time.
+            Initial and final time. The solver can step over short events, such as a
+            source that is active only for a small part of this time. Divide the
+            integration at such times.
         u0 : array_like
             Initial cell averages of the number density, see `Grid1.cell_averages`.
         y0 : array_like, optional

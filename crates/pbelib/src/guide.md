@@ -221,6 +221,34 @@ To return an error instead of a panic, implement [`EnvironmentFunction`] or [`St
 
 If the volume of the system changes, it is usually one of these variables, and is also given to [`Flow`].
 
+## Sudden changes
+
+The solver chooses its steps according to how fast the solution changes, so it can step over an event that is short
+compared with the whole time, without an error. [`Problem::times`] does not prevent this, because it does not change
+the steps. If a rate is switched on or off at known times, divide the integration there. A variable of the
+environment can be the switch:
+
+```
+use pbelib::terms::Source;
+use pbelib::{Grid1, Options, Pbe1, Problem};
+
+let grid = Grid1::linear(0.0, 10.0, 100)?;
+let mut pbe = Pbe1::builder(grid.clone())
+    .source(Source::new(|x, _t, y| y[0] * (-x).exp()))
+    .build()?;
+
+// The source is active only for 50 < t < 51
+let mut u = grid.cell_averages(|x| (-x).exp())?;
+for (start, end, active) in [(0.0, 50.0, 0.0), (50.0, 51.0, 1.0), (51.0, 100.0, 0.0)] {
+    let solution = pbe.solve(&Problem::new((start, end), u).y0([active]), &Options::default())?;
+    u = solution.u(solution.len() - 1).to_vec();
+}
+assert!((grid.moment(&u, 0.0)? - 2.0).abs() < 1e-3);
+# Ok::<(), pbelib::Error>(())
+```
+
+The losses in each [`Solution`] are those of its part.
+
 ## Choice of the method
 
 - [`Method::Bdf`] (default) works for all problems, also for stiff ones, where some cells change much faster than the
@@ -336,6 +364,7 @@ There are two independent errors, and the largest one decides:
 [`Problem::times`]: crate::Problem::times
 [`Problem::y0`]: crate::Problem::y0
 [`RateFunction`]: crate::function::RateFunction
+[`Solution`]: crate::Solution
 [`Solution::losses`]: crate::Solution::losses
 [`Solution::statistics`]: crate::Solution::statistics
 [`Source`]: crate::terms::Source

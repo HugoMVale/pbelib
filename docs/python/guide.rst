@@ -152,6 +152,23 @@ values, for example a fractional power, use :func:`numpy.maximum`.
 
 If the volume of the system changes, it is usually one of these variables, and is also given to `Flow`.
 
+Sudden changes
+^^^^^^^^^^^^^^
+
+The solver chooses its steps according to how fast the solution changes, so it can step over an event that is
+short compared with the whole time, without an error. `t_eval` does not prevent this, because it does not
+change the steps. If a rate is switched on or off at known times, divide the integration there. A variable of
+the environment can be the switch:
+
+>>> switched = pbelib.Pbe1(grid, source=pbelib.Source(lambda x, t, y: y[0] * np.exp(-x)))
+>>> u = grid.cell_averages(lambda x: np.exp(-x))
+>>> for tspan, active in [((0, 50), 0), ((50, 51), 1), ((51, 100), 0)]:
+...     u = switched.solve(tspan, u, y0=active).u[-1]
+>>> print(f"{grid.moment(u, 0):.2f}")
+2.00
+
+The losses in each `Solution` are those of its part.
+
 Choice of the method
 ^^^^^^^^^^^^^^^^^^^^
 
