@@ -2,8 +2,8 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** all code and documentation of version 0.1 is merged, and the site is deployed, but nothing is
-published yet. The remaining steps of [M9](#m9-release-01) are Hugo's, see [RELEASE.md](RELEASE.md).
+**Current state:** version 0.1.0 is published. Version 0.2.0 adds
+[two internal coordinates](design.md#two-internal-coordinates), with the milestones M13 to M21. Breaking changes are allowed.
 
 ## How it works
 
@@ -13,7 +13,12 @@ published yet. The remaining steps of [M9](#m9-release-01) are Hugo's, see [RELE
 - A milestone is finished only when its **Done when** condition holds and CI is green.
 - Changes to the design are made in `design.md` in the same pull request, and listed in the
   [decision log](#decision-log).
-- M2, M3 and M4 are independent, but are done one after the other, as Hugo prefers.
+- M2, M3 and M4 are independent, but are done one after the other, as Hugo prefers. The same applies to M17, which
+  does not need M15 and M16, and could be done at the same time in another git worktree.
+- One milestone is normally one session, which starts with "Do milestone Mxx of `specs/PLAN.md`". If it is too large,
+  divide it here (M15a, M15b) instead of leaving it half done.
+- Before the pull request, run all checks of `AGENTS.md` and a code review. In the same pull request, add
+  *Notes* to the milestone with what the next ones need to know: differences from the design, measured values, open questions.
 
 | Milestone | Depends on | Status |
 |:--|:--|:--|
@@ -26,10 +31,19 @@ published yet. The remaining steps of [M9](#m9-release-01) are Hugo's, see [RELE
 | M6 Standalone mode | M5 | done |
 | M7 Python | M6 | done |
 | M8 Documentation | M7 | done |
-| M9 Release 0.1 | M8, and M12 to publish | merged, not published |
+| M9 Release 0.1 | M8, and M12 to publish | done |
 | M10 Rust documentation | M9 | done |
 | M11 Gallery | M10 | done |
 | M12 Interactive gallery | M11 | done |
+| M13 Design for two coordinates | M12 | in review |
+| M14 Foundations for two coordinates | M13 | |
+| M15 Aggregation in 2D | M14 | |
+| M16 Breakage in 2D | M15 | |
+| M17 Growth in 2D | M14 | |
+| M18 Equation in 2D | M15, M16, M17 | |
+| M19 Python for 2D | M18 | |
+| M20 Documentation for 2D | M19 | |
+| M21 Release 0.2.0 | M20 | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -121,10 +135,10 @@ test.
 - [x] Review of the whole code
 - [x] Release workflow: wheels, crates.io, PyPI; started by hand
 - [x] Audit of the whole library, and corrections (#15 to #18)
-- [ ] Hugo: workflow *Release* without *publish*, green for the commit to publish
-- [ ] Hugo: first version of the crate published by hand from that commit, then trusted publishing on crates.io
+- [x] Hugo: workflow *Release* without *publish*, green for the commit to publish
+- [x] Hugo: first version of the crate published by hand from that commit, then trusted publishing on crates.io
 - [x] Hugo: trusted publishing on PyPI (pending publisher)
-- [ ] Hugo: workflow *Release* started with *publish*; it publishes on PyPI and creates the release on GitHub
+- [x] Hugo: workflow *Release* started with *publish*; it publishes on PyPI and creates the release on GitHub
 
 **Done when** Hugo approves, and the package is published.
 
@@ -154,6 +168,98 @@ code in both guides is tested.
 - [x] Test in a browser, in CI
 
 **Done when** all 6 cases work on the deployed site, and the browser test passes in CI.
+
+## M13 Design for two coordinates
+
+- [x] Design, approved choices and milestones
+- [x] Prototype of the solver: dense, sparse and explicit
+- [ ] Hugo: review of the design
+
+**Done when** Hugo approves the design, including the solver.
+
+## M14 Foundations for two coordinates
+
+Files: `function.rs`, `solve.rs`, `kernels.rs`, all 1D terms, the bindings, `pbelib-wasm`; new `grid2.rs`.
+
+- [ ] Benchmarks of 1D before the changes, for the comparison
+- [ ] `Function<N>` instead of `RateFunction` and `PairFunction`, with `Pointwise` and `Invariant` for N = 1, 2 and 4
+- [ ] Notation `a(x, xp, t, y)` in the code and documentation of 1D
+- [ ] Private trait for the equation in `solve.rs`; `Solution` generic over the grid
+- [ ] `Grid2`: averages, moments, marginal distributions, pure particles, pivots at 0
+
+**Done when** all tests of 1D pass with the same results, and its benchmarks are not slower.
+
+## M15 Aggregation in 2D
+
+Files: `terms/mod.rs` (pivots), `kernels.rs`; new `terms/aggregation2.rs`, `tests/aggregation2.rs`.
+
+- [ ] Distribution over the pivots, with the rules for all limits, the corner and the losses; also used by M16
+- [ ] `Aggregation2`, with one table for each axis, and the functions evaluated in blocks
+- [ ] Derivatives: exact, and only the death rate
+- [ ] Kernels `total` and `sticking`
+- [ ] Solutions of Gelbard and Seinfeld; kernels of the total mass against 1D; pure particles
+
+**Done when** Table 1 of the paper is reproduced, and both amounts are conserved to rounding on random grids.
+
+## M16 Breakage in 2D
+
+Files: `terms/breakage.rs` (shared quadrature); new `terms/breakage2.rs`, `tests/breakage2.rs`.
+
+- [ ] `Daughters2` with the three definitions, stored as sparse columns
+- [ ] Correction for both amounts, and its limit of 5%
+- [ ] `Breakage2` and its derivatives
+- [ ] Total mass against the 1D solution; composition; splitting into pure components
+
+**Done when** both amounts are conserved to rounding for the three definitions on random grids.
+
+## M17 Growth in 2D
+
+Files: `terms/growth.rs` (shared fluxes of a line); new `terms/growth2.rs`, `tests/growth2.rs`.
+
+- [ ] Fluxes of one line of cells, used by 1D and 2D
+- [ ] `Growth2`, nucleation in the corner cell, limits and losses
+- [ ] Derivatives
+- [ ] Measured order for separable and for other rates; is a correction for the edges worth it?
+
+**Done when** the orders are measured and documented, and the results of 1D do not change.
+
+## M18 Equation in 2D
+
+Files: `solve.rs`; new `pbe2.rs`, `terms/source2.rs`, `terms/flow2.rs`, `tests/pbe2.rs`, `tests/solve2.rs`. If it is too large:
+M18a without `solve`, M18b with `solve`.
+
+- [ ] `Source2` and `Flow2`
+- [ ] `Pbe2`: `rhs`, `losses`, sparse `jacobian`
+- [ ] `solve`: operator with its own sparsity, sparse LU, Schur complement for the environment and the losses
+- [ ] Tests of the solver with strong coupling to the environment, and with the Brownian kernel (Newton's method with the
+  approximate Jacobian)
+
+**Done when** the exact solutions are reproduced with both modes.
+
+## M19 Python for 2D
+
+Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`, `_pbe2.py`, and tests.
+
+- [ ] Bindings, type hints and docstrings of all types
+- [ ] Shapes `(n1, n2)` and flat vectors; sparse Jacobian
+
+**Done when** the results are those of Rust, and `solve_ivp` of SciPy works with `rhs` and `jacobian`.
+
+## M20 Documentation for 2D
+
+- [ ] Both guides, and the theory with the limitations
+- [ ] Gallery: aggregation of two components, and crystals with two sizes; static figures
+- [ ] Benchmarks; decision about threads
+
+**Done when** all examples are tested, and the site builds without warnings.
+
+## M21 Release 0.2.0
+
+- [ ] Review of all code for two coordinates
+- [ ] Changelog with all breaking changes; version
+- [ ] Hugo: workflow *Release*, see [RELEASE.md](RELEASE.md)
+
+**Done when** Hugo approves, and the version is published.
 
 ## Decision log
 
@@ -203,3 +309,10 @@ code in both guides is tested.
 | 2027-01-01 | The comparisons with pbepack and HR-WENO, their data and the Fortran program are removed. They were useful during the development; analytical solutions and conservation laws now cover the same code |
 | 2027-01-01 | All functions that do not depend on `t` or `y` are evaluated in `build`, so that errors are found early. Before, this was only done for breakage |
 | 2027-01-01 | Rust: the functions of `Problem` must be `Send + Sync`, as those of the terms. Adding this after the release would break code of the users |
+| 2027-01-02 | Version 0.1.0 is published |
+| 2027-01-02 | Two internal coordinates, in version 0.2.0: two amounts that add up. Mass and composition are not coordinates |
+| 2027-01-02 | Aggregation in 2D is the method of FixedPivot2D between the pivots. Above the last pivot, particles are scaled with the same composition, so no mass is lost. A pivot at 0 is optional |
+| 2027-01-02 | Breakage in 2D has three definitions of fragments: same composition, discrete, and a density |
+| 2027-01-02 | Growth in 2D uses WENO along rows and columns, without splitting. The order is 2 if a rate depends on the other coordinate; a correction is added only if the measurements justify it |
+| 2027-01-02 | The types for two coordinates have the suffix 2; one trait `Function<N>` is used for all functions |
+| 2027-01-02 | 2D: BDF with the sparse LU of `faer`, a Jacobian without the birth by aggregation, and a Schur complement for the environment and the losses. Prototype: dense matrices need 8 s per factorization for 40x40 cells |

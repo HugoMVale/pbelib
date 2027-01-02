@@ -10,8 +10,9 @@ work departs from the design, this file is updated in the same pull request.
 - **Standalone mode**: `pbe.solve(...)` integrates the equations up to a time or condition.
 - **Embedded mode**: `pbe.rhs(...)` returns the right-hand side, for any external ODE or nonlinear
   solver.
-- Two internal coordinates may come later. The names leave room for them (`Grid1`, `Pbe1`), but there
-  are no generic abstractions for them yet.
+- Version 0.1 has one internal coordinate. Version 0.2 adds two, see
+  [Two internal coordinates](#two-internal-coordinates). That section is the design; the milestones M14 to M21 of the
+  plan show what exists already.
 
 ## Equation
 
@@ -96,6 +97,124 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 - **Negative rates**: near the end of a reagent, solvers try slightly negative concentrations. Negative frequencies and nucleation rates are taken as 0 instead of an error, which would end the integration. For an `Invariant` function there is no such reason, so they are an error. The same applies to fragment distributions, where negative values below 1e-9 of the largest one are attributed to rounding.
 - **Stop condition**: `solve` can stop at a time or when a user function of `(t, u, y)` changes sign. While the function has been 0 since the initial time, it has no sign, and the integration continues. `diffsol` would stop, and does not check the final time in a step with a root, so such roots are avoided instead of ignored. In Python, a Boolean is an error, because it never changes sign.
 - **Errors**: `Result` everywhere in Rust, no panics; exceptions in Python, including those raised in the user's own functions. `solve` can be interrupted with Ctrl-C, and other Python threads can run meanwhile.
+
+## Two internal coordinates
+
+The coordinates `x1` and `x2` are two amounts that add up in aggregation, such as the masses of two components, or the
+volume and the surface. Each has its own conserved power `x^m`, as in 1D. Mass and composition are not supported as
+coordinates; the composition can be computed afterwards from the two masses.
+
+$$
+\frac{\partial u}{\partial t} = -\frac{\partial (g_1 u)}{\partial x_1} -\frac{\partial (g_2 u)}{\partial x_2}
++ \dot u_\mathrm{aggregation} + \dot u_\mathrm{breakage} + s
++ \frac{q_\mathrm{in} u_\mathrm{in} - q_\mathrm{out} u}{V} - \frac{u}{V} \frac{dV}{dt}
+$$
+
+```rust
+let grid = Grid2::new(Grid1::logarithmic(1e-3, 1e4, 40)?, Grid1::logarithmic(1e-2, 1e4, 40)?);
+let mut pbe = Pbe2::builder(grid)
+    .aggregation(Aggregation2::new(|x1, x2, xp1, xp2, t, y| 1.0))
+    .breakage(Breakage2::new(|x1, x2, t, y| x1 + x2, Daughters2::same_composition(Daughters::uniform())))
+    .growth(Growth2::new(|x1, x2, t, y| y[0], |x1, x2, t, y| y[0] * x2))
+    .build()?;
+```
+
+### Shared code
+
+- **Functions**: one trait, `Function<const N: usize>` with `evaluate(&self, x: [&[f64]; N], t, y, out)`, replaces
+  `RateFunction` and `PairFunction`. N is the number of arguments that are coordinates: 1 or 2 in 1D, 2 or 4 in 2D.
+- **Solver**: the code of `solve` uses the equation through a private trait, and `Solution` is generic over the grid.
+- **Growth**: the calculation of the fluxes of one line of cells is the same for 1D and 2D.
+- **Names**: the public types for two coordinates have the suffix 2, in both languages. One generic type was rejected,
+  because `Aggregation::new(closure)` would be ambiguous in Rust.
+- **Notation**: `x1, x2` are coordinates, and `y` stays the environment. A second particle is `xp` in 1D, and `xp1, xp2` in
+  2D. The frequency `a(x1, x2, t, y)` of 1D therefore becomes `a(x, xp, t, y)`.
+
+### Grid
+
+- `Grid2` has one `Grid1` for each axis. `u[i, j]` is stored with `x2` running fastest. In Python, it has the shape
+  `(n1, n2)`; `rhs` also accepts a flat vector, for SciPy, and returns the shape that it received.
+- Pivots are the centers of the cells. Optionally, the first pivot of an axis that starts at 0 is at 0
+  (`pivots_at_start`), as in the "Dirac + geometric" mesh of FixedPivot2D. Pure particles then stay exactly pure.
+- It computes cell averages, moments of order `(k1, k2)`, marginal distributions, and averages for a distribution of pure
+  particles.
+
+### Distribution over the pivots
+
+It is the same for aggregation and breakage.
+
+- **Between pivots**: the extended fixed pivot method of Vale and McKenna (2005, doi:10.1021/ie050179s, eq. 4). Four
+  pivots receive the particle, and its number, both amounts and their product are conserved. The weights are products of
+  one factor for each axis.
+- **Above the last pivots**: one particle `(x1, x2)` becomes `s = max(x1/last1, x2/last2)` particles of the same
+  composition, `(x1/s, x2/s)`, which are between pivots. Both amounts are conserved, but not the number, as in 1D.
+  FixedPivot2D has a second, fictitious pivot at the limit instead, and loses mass: of a particle (9.5, 3), with the last pivot
+  at 8 and the limit at 10, only (2, 0.75) remain.
+- **Below the first pivots**, which is only possible in breakage: the same with `s < 1`.
+- **Out of domain**: outside the grid, particles are discarded or moved by the same scaling. If no scaling leads to the
+  pivots, the particle is out of the domain too. The losses of both amounts are always the exact difference of the balance.
+- **Corner at (0, 0)**, if both axes have a pivot at 0: it has no mass, and many frequencies are infinite there. Particles
+  of this cell do not aggregate or break. A fragment that would go partly to it is shared by `(X1, 0)` and `(0, X2)`, which
+  conserves both amounts, but not the number.
+
+### Terms
+
+- **Aggregation**: two small tables, one for each axis, give the indices and weights. For each pair of cells only the
+  frequency is stored: 10 MB for 40x40 cells, and 400 MB for 100x100. The coordinates are given to the function in
+  blocks. Too little memory is an error. Kernels: `total(kernel)` applies any 1D kernel to `x1 + x2`, and `sticking` has the
+  probability of eq. 15 of the paper.
+- **Breakage**: three definitions of the fragments.
+  - `same_composition`: fragments with the composition of the particle, given by any 1D definition that depends on the volume
+    fraction. The quadrature is along a line, so it is cheap.
+  - `discrete`: a list of `(z1, z2, number)`, which can also split a particle into its pure components.
+  - `new`, `invariant`: a density `d(x1, x2, xp1, xp2, t, y)`. It needs about 10 million evaluations for 40x40 cells. It cannot
+    describe pure particles, so they must not break.
+  - The numbers are multiplied by `a + b (z1 - z2)`, with `a` and `b` such that both amounts are exact. As in 1D, a
+    correction above 5% is an error.
+- **Growth**: one rate for each coordinate, both functions of `(x1, x2, t, y)`. The fluxes of all rows and columns are added in one
+  evaluation, without splitting, so `rhs` is exact in time. The rate is averaged over each edge. The expected order is 5 if
+  `g1` depends only on `x1` and `g2` only on `x2`, and otherwise 2; M17 measures it. Nuclei enter the corner cell.
+- **Source and flow**: as in 1D, with 5x5 points for the averages.
+
+### Integration in time
+
+Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e-6`, one thread). Times in seconds:
+
+| Case | BDF, sparse, 40x40 | Tsit45, 40x40 | BDF, sparse, 80x80 | Tsit45, 80x80 |
+|:--|--:|--:|--:|--:|
+| Growth and nucleation, logarithmic grid | 0.23 | too stiff | 2.3 | too stiff |
+| Breakage | 0.19 | 0.19 | 1.1 | 3.4 |
+| Aggregation (98%) | 1.4 | 1.1 | more than 8 | more than 8 |
+| Aggregation and breakage | 1.6 | more than 8 | more than 8 | more than 8 |
+| All | 4.1 | not run | more than 8 | more than 8 |
+
+- **Dense matrices are not possible**: one factorization takes about 8 s for 40x40 cells, with nalgebra and with faer. For
+  2D, BDF uses the sparse LU of `faer`, which is already a dependency of `diffsol`. 1D keeps the dense one.
+- **Approximate Jacobian in `solve`**: aggregation would fill the matrix, so only its death rate is included, on the diagonal.
+  This does not change the solution, only the convergence of Newton's method. With 20x20 cells, the steps were the
+  same as with the exact matrix, within 4%. Faster kernels, such as Brownian with very different sizes, are still to be tested.
+- **Environment and losses**: they give dense rows and columns. A single one made growth 20 times slower for 40x40 cells, and both
+  growth and breakage impossible for 80x80. Only the block of `u` is factorized, and the others are solved with its Schur
+  complement; then the times are close to those of the table. This was tested for the cost, with coupling values of 0. It needs a linear solver of our own
+  for the trait of `diffsol-la`.
+- **Structure of the matrix**: our own operator gives it to `diffsol`. The default of `diffsol` needs several dense matrices to find it.
+- **Default**: BDF, as in 1D. The guides recommend Tsit45 for aggregation alone.
+- For many cells, almost all the time is spent in the sum over pairs of cells: 8 ms per evaluation for 40x40, and 140 ms for
+  80x80. Several threads are an option, to be decided by Hugo with the benchmarks of M20.
+- **`Pbe2::jacobian`**, for other solvers, is exact and sparse (compressed columns). In Python, it is a `scipy.sparse.csc_array`; SciPy
+  is only needed for this function. An option gives the approximate one of `solve`.
+
+### Verification
+
+- **Constant kernel**: the two solutions of Gelbard and Seinfeld (1978), eqs. B1 and B10 of the paper, and their moments.
+  A replica of the method gave errors of the moment (2, 0) of 13.4%, 7.3% and 4.4% for 30, 40 and 50 cells per axis, and Table 1
+  of the paper has 13.1%, 7.2% and 4.3%. The moments must be divided by their initial numerical values.
+- **Other kernels**: if the frequency depends on the total mass, the distribution of `x1 + x2` is the solution in 1D.
+- **Breakage**: with the composition of the particle, the distribution of `x1 + x2` is the solution in 1D, and the composition does
+  not change.
+- **Growth**: translation for constant rates, and products of 1D solutions if the rates are separable.
+- **Properties**, on random grids: balances with losses, Jacobian against finite differences, exchange of the axes,
+  and pure particles that stay pure.
 
 ## Tooling
 
