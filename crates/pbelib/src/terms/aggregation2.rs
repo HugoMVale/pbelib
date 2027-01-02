@@ -379,11 +379,16 @@ impl fmt::Debug for AggregationTerm2 {
 /// Largest number of parts of the sum over all pairs of cells.
 const PARTS: usize = 32;
 
+/// Smallest number of pairs of cells in a part, except the last one. Smaller parts would need more time to
+/// add their results.
+const PART_SIZE: usize = 4096;
+
 /// A part of the sum over all pairs of cells, and its results. The division does not depend on the number of
 /// threads.
 struct Part {
-    /// Cells `(i, ip)` of the first coordinate, for the pairs of this part.
-    groups: Vec<(usize, usize)>,
+    /// First cells `(i, ip)` of the first coordinate for the pairs of this part, and how many follow.
+    start: (usize, usize),
+    ngroups: usize,
     /// Index of the frequency of the first pair.
     first: usize,
     /// Birth in each cell, with an additional row and column that are not used.
@@ -411,7 +416,7 @@ impl Shared<'_> {
         let (n2, numbers) = (self.pairs.shape[1], self.numbers);
         // Birth for a given sum of `x1`, for all values of `x2`
         let mut line = vec![0.0; n2 + 1];
-        let mut rows = self.pairs.rows_of(&part.groups).peekable();
+        let mut rows = self.pairs.rows_of(part.start, part.ngroups).peekable();
         let mut values = &self.values[part.first..];
         while let Some(&Row { i, ip, .. }) = rows.peek() {
             line.fill(0.0);
@@ -553,18 +558,22 @@ impl Pairs {
         zeros(npairs)
     }
 
-    /// Cells `(i, ip)` of the first coordinate.
-    fn groups(self) -> impl Iterator<Item = (usize, usize)> {
+    /// Cells `(i, ip)` of the first coordinate, from the given ones.
+    fn groups(self, start: (usize, usize)) -> impl Iterator<Item = (usize, usize)> {
         let n1 = self.shape[0];
-        (0..n1).flat_map(move |i| (i..n1).map(move |ip| (i, ip)))
+        (start.0..n1).flat_map(move |i| {
+            let first = if i == start.0 { start.1 } else { i };
+            (first..n1).map(move |ip| (i, ip))
+        })
     }
 
     fn rows(self) -> impl Iterator<Item = Row> {
-        self.groups().flat_map(move |group| self.group(group))
+        self.groups((0, 0)).flat_map(move |group| self.group(group))
     }
 
-    fn rows_of(self, groups: &[(usize, usize)]) -> impl Iterator<Item = Row> {
-        groups.iter().flat_map(move |group| self.group(*group))
+    fn rows_of(self, start: (usize, usize), ngroups: usize) -> impl Iterator<Item = Row> {
+        let groups = self.groups(start).take(ngroups);
+        groups.flat_map(move |group| self.group(group))
     }
 
     fn group(self, (i, ip): (usize, usize)) -> impl Iterator<Item = Row> {
@@ -580,20 +589,21 @@ impl Pairs {
     /// Divide all pairs into parts of similar size. `None` if there is not enough memory.
     fn parts(self, npairs: usize) -> Option<Vec<Part>> {
         let [n1, n2] = self.shape;
-        let size = npairs.div_ceil(PARTS);
+        let size = npairs.div_ceil(PARTS).max(PART_SIZE);
         let (mut parts, mut first): (Vec<Part>, usize) = (Vec::new(), 0);
-        for group in self.groups() {
+        for group in self.groups((0, 0)) {
             // A new part begins when the pairs before this group fill the others
             if first >= parts.len() * size {
                 parts.push(Part {
-                    groups: Vec::new(),
+                    start: group,
+                    ngroups: 0,
                     first,
                     births: zeros((n1 + 1) * (n2 + 1))?,
                     death: zeros(n1 * n2)?,
                     loss: [0.0; 2],
                 });
             }
-            parts.last_mut()?.groups.push(group);
+            parts.last_mut()?.ngroups += 1;
             first += self.group(group).map(|row| n2 - row.start).sum::<usize>();
         }
         Some(parts)
@@ -769,7 +779,7 @@ mod tests {
     fn threads() {
         let axis = |n| Grid1::geometric(0.0, 5.0, 1.2, n).unwrap();
         for (shape, at_start) in [
-            ([12, 9], [true, true]),
+            ([20, 15], [true, true]),
             ([1, 7], [false; 2]),
             ([9, 1], [false; 2]),
         ] {
@@ -781,12 +791,10 @@ mod tests {
                 .on(&grid)
                 .unwrap();
             assert!(term.parts.len() <= PARTS);
-            let groups: Vec<_> = term
-                .parts
-                .iter()
-                .flat_map(|part| part.groups.clone())
+            let groups: Vec<_> = (term.parts.iter())
+                .flat_map(|part| term.pairs.groups(part.start).take(part.ngroups))
                 .collect();
-            assert_eq!(groups, term.pairs.groups().collect::<Vec<_>>());
+            assert_eq!(groups, term.pairs.groups((0, 0)).collect::<Vec<_>>());
             let mut results = vec![];
             for threads in [1, 2, 5, 1000] {
                 term.set_threads(threads);

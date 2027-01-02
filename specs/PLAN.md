@@ -374,6 +374,7 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 - The sum over pairs of cells is always divided into at most 32 parts, which are added in the same order. The threads take the parts one
   after the other, so they have similar work. They are created for each evaluation, and if the system refuses, the others do the work.
 - The functions of the user and the Jacobians use one thread.
+- With one thread, aggregation is 2 to 6% slower than before the option was added. Parts have at least 4096 pairs of cells, so that small grids are not slower.
 
 ## M21 Release 0.2.0
 
