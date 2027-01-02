@@ -40,5 +40,9 @@ required-features = ["solver"]
 name = "crystallizer"
 required-features = ["solver"]
 
+[[example]]
+name = "two_components"
+required-features = ["solver"]
+
 [lints]
 workspace = true

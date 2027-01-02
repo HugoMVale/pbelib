@@ -52,6 +52,14 @@ pub(crate) fn solve(probabilities: [f64; 3]) -> Result<(Grid2, Solution<Grid2>)>
 }
 
 fn main() -> Result<()> {
+    println!("If all collisions stick, the exact fraction of pure particles is");
+    for number in [1.0, 0.5, 0.25, 0.1] {
+        println!(
+            "{:10.4} for {number} of the number of particles",
+            exact(number)
+        );
+    }
+    println!();
     for (name, probabilities) in [
         ("All collisions stick", [1.0, 1.0, 1.0]),
         ("A and B attract", [0.1, 1.0, 0.1]),
@@ -66,10 +74,6 @@ fn main() -> Result<()> {
         for (i, t) in solution.times().iter().enumerate() {
             let pure = pure_fraction(&grid, solution.u(i));
             println!("{t:6.1} {:10.4} {:10.4} {pure:10.4}", numbers[i], mass[i]);
-        }
-        if probabilities == [1.0; 3] {
-            let last = exact(numbers[numbers.len() - 1] / numbers[0]);
-            println!("{:>28} {last:10.4}", "exact:");
         }
         println!();
     }
