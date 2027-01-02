@@ -5,14 +5,14 @@ work departs from the design, this file is updated in the same pull request.
 
 ## Scope
 
-- Population balance equations with one internal coordinate, and any combination of aggregation,
+- Population balance equations with one or two internal coordinates, and any combination of aggregation,
   breakage, growth, sources, inflow and outflow.
 - **Standalone mode**: `pbe.solve(...)` integrates the equations up to a time or condition.
 - **Embedded mode**: `pbe.rhs(...)` returns the right-hand side, for any external ODE or nonlinear
   solver.
-- Version 0.1 has one internal coordinate. Version 0.2 adds two, see
-  [Two internal coordinates](#two-internal-coordinates). That section is the design; the milestones M13 to M21 of the
-  plan show how it was done.
+- Version 0.1 has one internal coordinate, and version 0.2 adds two. The sections up to *Main choices* describe what is
+  common and the case of one coordinate; the differences for two are in
+  [Two internal coordinates](#two-internal-coordinates).
 
 ## Equation
 
@@ -30,15 +30,18 @@ functions of the user can depend on the time $t$ and on a vector $y$ of environm
 ```
 Cargo.toml                workspace
 crates/pbelib/            Rust library, no unsafe code
-  src/: grid (with moments), quadrature, scalar, function, error, weno, kernels, pbe, solve,
+  src/: grid (with moments), quadrature, scalar, function, error, weno, kernels, pbe,
+        solve, solve/{bordered, equations}, sparse, guide (user guide, guide.md),
         terms/{aggregation, breakage, growth, source, flow}
+        for two coordinates: grid2, pbe2,
+        terms/{aggregation2, breakage2, growth2, source2, flow2, pivots2}
 crates/pbelib-python/     PyO3 bindings (module pbelib._core), not on crates.io
 crates/pbelib-wasm/       calculations of the interactive gallery, not on crates.io
 python/pbelib/            Python API: docstrings, type hints, py.typed
 examples/                 Python scripts of the gallery; those for Rust are in crates/pbelib/examples/
 benchmarks/               run.py writes the tables of the documentation
 docs/                     site: Python guide and API, theory, gallery, benchmarks; build.py
-tests/{python,browser}/   specs/{design.md, PLAN.md}
+tests/{python,browser}/   specs/{design.md, PLAN.md, RELEASE.md}
 ```
 
 ## Interface
@@ -101,7 +104,8 @@ solve_ivp(pbe.rhs, (0, 10), u0, jac=pbe.jacobian, method="BDF")  # embedded
 ## Two internal coordinates
 
 The coordinates `x1` and `x2` are two amounts that add up in aggregation, such as the masses of two components, or the
-volume and the surface. Each has its own conserved power `x^m`, as in 1D. Mass and composition are not supported as
+volume and the surface. Without aggregation and breakage, they can also be two sizes, such as the length and the width of
+crystals. Each has its own conserved power `x^m`, as in 1D. Mass and composition are not supported as
 coordinates; the composition can be computed afterwards from the two masses.
 
 $$
@@ -117,6 +121,13 @@ let mut pbe = Pbe2::builder(grid)
     .breakage(Breakage2::new(|x1, x2, t, y| x1 + x2, Daughters2::same_composition(Daughters::uniform())))
     .growth(Growth2::new(|x1, x2, t, y| y[0], |x1, x2, t, y| y[0] * x2))
     .build()?;
+```
+
+```python
+pbe = pbelib.Pbe2(
+    grid, aggregation=..., breakage=..., growth=..., source=..., flow=..., threads=1
+)
+sol = pbe.solve((0, 10), u0, y0=y0, dydt=f, t_eval=t)
 ```
 
 ### Shared code
@@ -186,7 +197,8 @@ It is the same for aggregation and breakage.
 
 ### Integration in time
 
-Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e-6`, one thread). Times in seconds:
+The choices are based on a prototype in Rust (M13; first order growth, constant kernel, `rtol = 1e-6`, one thread). Its times, in
+seconds, are below. Those of the final code are in the notes of M18 in the plan, and in `docs/benchmarks.rst`.
 
 | Case | BDF, sparse, 40x40 | Tsit45, 40x40 | BDF, sparse, 80x80 | Tsit45, 80x80 |
 |:--|--:|--:|--:|--:|
@@ -218,8 +230,8 @@ Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e
 - **Default absolute tolerance**: as in 1D, from the moments of order 0 to 3 of each coordinate. Mixed moments are not used: if almost all
   particles are pure, a trace of mixed ones would define the tolerance. Moments of a number of particles below the rounding error are ignored.
 - **Default**: BDF, as in 1D. For aggregation alone, both methods need about the same time (M18).
-- For many cells, almost all the time is spent in the sum over pairs of cells: 8 ms per evaluation for 40x40, and 140 ms for
-  80x80. Several threads are an option of `Pbe2`, 1 by default (M20b). The sum is divided into the same parts for any
+- For many cells, almost all the time is spent in the sum over pairs of cells: about 10 ms per evaluation for 40x40, and 120 ms for
+  80x80, with one thread. Several threads are an option of `Pbe2`, 1 by default (M20b). The sum is divided into the same parts for any
   number of threads, so the results are the same in every bit. Threads are from the standard library, without new dependencies.
 - **`Pbe2::jacobian`**, for other solvers, is exact and in compressed columns. With aggregation, all elements exist.
   `approximate_jacobian` is the one of `solve`, and always sparse. In Python, both are a `scipy.sparse.csc_array`; SciPy is only needed for
@@ -245,7 +257,7 @@ Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e
 - Python: at least 3.12, `uv`, maturin (one abi3 wheel per platform), Ruff, Pyrefly, pytest, pre-push hooks, as in `homotopylib`.
 - CI: `test.yml` (Rust on Linux, macOS and Windows; Python lowest and highest versions; coverage), `docs.yml` (site on GitHub Pages), `release.yml` (wheels, crates.io, PyPI; started by hand).
 - Documentation: each language has a guide in its own style, tested by its own tools. That for Python is on the site (Sphinx, doctest), and that for Rust in rustdoc (`pbelib::guide`, `cargo test`), so docs.rs has it for each version. Theory, gallery and benchmarks are shared; all cases of the gallery have code for Python, and the basic ones also for Rust. The site also has the rustdoc of `main`, below `rust/`.
-- Interactive gallery: `pbelib-wasm` has one function per case, and returns the solution for all times. `gallery.js` draws it, so moving in time needs no calculation. A change of a parameter takes 1 to 55 ms, so no Web Worker is needed. Without the module, the pages have the static figures only. The module is built with the site, and is not committed.
+- Interactive gallery: `pbelib-wasm` has one function per case with one coordinate, and returns the solution for all times. `gallery.js` draws it, so moving in time needs no calculation. A change of a parameter takes 1 to 55 ms, so no Web Worker is needed. Without the module, the pages have the static figures only. The cases with two coordinates always have static figures. The module is built with the site, and is not committed.
 - MIT licence, `AGENTS.md`, `CHANGELOG.md`, `CITATION.cff`, Dependabot.
 
 ## Errors found in pbepack
@@ -274,7 +286,7 @@ is kept because it explains several choices above.
 | 15 | It uses `grid%scale`, renamed to `spacing` in HR-WENO 0.2.0, so it should no longer compile | Read | Adapt pbepack to HR-WENO 0.2.0 |
 | 16 | Growth on non-uniform grids used wrong WENO constants at the left cell boundaries (error of HR-WENO 0.1.0) | HR-WENO changelog | Port HR-WENO 0.2.0, never the old version |
 
-Limitations of the methods that stay, and will be documented: the fixed pivot method overestimates the tail of the distribution on coarse grids; WENO loses order on irregular grids, and to a smaller extent next to the limits of the grid.
+Limitations of the methods that stay, and are documented in `docs/theory.rst`: the fixed pivot method overestimates the tail of the distribution on coarse grids; WENO loses order on irregular grids, and to a smaller extent next to the limits of the grid.
 
 ## Verification
 

@@ -2,8 +2,9 @@
 
 This file is the single place where progress is tracked. The design is in [design.md](design.md).
 
-**Current state:** version 0.1.0 is published. Version 0.2.0 adds
-[two internal coordinates](design.md#two-internal-coordinates), with the milestones M13 to M21. Breaking changes are allowed.
+**Current state:** version 0.1.0 is published. Version 0.2.0, which adds
+[two internal coordinates](design.md#two-internal-coordinates) (milestones M13 to M21), is finished and merged, but not published yet.
+Only the workflow *Release* is missing, which Hugo starts.
 
 ## How it works
 
@@ -44,7 +45,7 @@ This file is the single place where progress is tracked. The design is in [desig
 | M19 Python for 2D | M18 | done |
 | M20 Documentation for 2D | M19 | done |
 | M20b Threads for aggregation in 2D | M20 | done |
-| M21 Release 0.2.0 | M20b | in review |
+| M21 Release 0.2.0 | M20b | merged, to be published |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -359,7 +360,7 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
   several calculations at the same time. The last digits of the results would depend on the number of threads (M20b avoids this).
 - `benchmarks/run.py 2` runs only the part for two coordinates. Before, calls of more than 50 ms always had the same time `t`, so the
   functions were not evaluated again; no published number was affected.
-- M21: the guide and `docs/rust.rst` have `version = "0.1"` in the example for `Cargo.toml`.
+- M21: the guide and `docs/rust.rst` have `version = "0.1"` in the example for `Cargo.toml` (corrected in M21).
 
 ## M20b Threads for aggregation in 2D
 
@@ -389,6 +390,7 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 - The results in 1D (`rhs`, `jacobian`, `losses` and `solve` with all terms) are the same in every bit as those of the package 0.1.0 from PyPI.
 - About 49,000 random problems in 2D, with random grids, pivots at 0, moments and rules: both amounts or the number of particles are
   conserved to rounding including losses, exchanging the coordinates gives the same result, and the Jacobian is that of finite differences.
+  The Jacobian was compared for aggregation and breakage only; that of growth is checked by the tests of M17.
 
 ## Decision log
 
