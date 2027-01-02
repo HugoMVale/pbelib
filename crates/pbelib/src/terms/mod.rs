@@ -6,6 +6,7 @@
 mod aggregation;
 mod aggregation2;
 mod breakage;
+mod breakage2;
 mod flow;
 mod growth;
 mod pivots2;
@@ -14,6 +15,7 @@ mod source;
 pub use aggregation::{Aggregation, AggregationTerm};
 pub use aggregation2::{Aggregation2, AggregationTerm2};
 pub use breakage::{Breakage, BreakageTerm, Daughters};
+pub use breakage2::{Breakage2, BreakageTerm2, Daughters2};
 pub use flow::{Flow, FlowFunction, FlowState, FlowTerm};
 pub use growth::{Growth, GrowthRates, GrowthTerm};
 pub use source::{Source, SourceTerm};

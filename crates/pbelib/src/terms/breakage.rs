@@ -11,12 +11,12 @@ use crate::grid::Grid1;
 use crate::quadrature::GaussLegendre;
 
 /// Points of the quadrature in each interval.
-const POINTS: usize = 4;
+pub(super) const POINTS: usize = 4;
 /// Largest interval of the quadrature, relative to the particle that breaks.
 const MAX_INTERVAL: f64 = 1.0 / 8.0;
 /// Largest relative difference between the volume of a particle and that of its fragments. Smaller
 /// differences are attributed to the quadrature, and corrected.
-const VOLUME_TOLERANCE: f64 = 0.05;
+pub(super) const VOLUME_TOLERANCE: f64 = 0.05;
 /// Negative values of a distribution that are attributed to rounding, relative to the largest value.
 const NEGATIVE_TOLERANCE: f64 = 1e-9;
 
@@ -144,9 +144,9 @@ impl fmt::Debug for Breakage {
 /// // A small fragment with 1% of the volume, and a large one
 /// let erosion = Daughters::discrete([(0.01, 1.0), (0.99, 1.0)]);
 /// ```
-pub struct Daughters(Kind);
+pub struct Daughters(pub(super) Kind);
 
-enum Kind {
+pub(super) enum Kind {
     Function(Box<dyn Function<2>>),
     SelfSimilar(Box<dyn Function<1>>),
     Discrete(Vec<(f64, f64)>),
@@ -297,7 +297,7 @@ impl BreakageTerm {
                 for (k, (points, &x)) in all.iter().zip(grid.centers()).enumerate() {
                     let (values, after) = rest.split_at_mut(points.len());
                     rest = after;
-                    fragments.remove_negative(k, values, true);
+                    fragments.negative[k] = remove_negative(values, true);
                     for ((volume, weight), value) in points.iter().zip(values) {
                         let number = weight / pivots.volumes[k] * *value;
                         fragments.add(k, number, *volume, &pivots.assign(*volume));
@@ -470,19 +470,6 @@ impl Fragments {
         self.negative.fill(false);
     }
 
-    /// Replace negative values of the distribution for a particle of cell `k` by 0. If the function is
-    /// invariant, and they are not due to rounding, they are an error, which is reported by `check`. The
-    /// reason for the difference is that of `check_not_negative`.
-    fn remove_negative(&mut self, k: usize, values: &mut [f64], invariant: bool) {
-        let largest = values.iter().fold(0.0, |max: f64, v| max.max(v.abs()));
-        let limit = -NEGATIVE_TOLERANCE * largest;
-        self.negative[k] = invariant && values.iter().any(|v| *v < limit);
-        // Not `max`, because NaN has to remain
-        for value in values.iter_mut().filter(|v| **v < 0.0) {
-            *value = 0.0;
-        }
-    }
-
     /// Add fragments of a particle of cell `k`.
     fn add(&mut self, k: usize, number: f64, volume: f64, target: &Target) {
         self.volumes[k] += number * volume / self.parents[k];
@@ -570,7 +557,7 @@ impl Distribution {
             let mut start = 0;
             for (k, &end) in self.ends.iter().enumerate() {
                 let values = &mut self.values[start..end];
-                fragments.remove_negative(k, values, invariant);
+                fragments.negative[k] = remove_negative(values, invariant);
                 for (point, value) in self.points[start..end].iter().zip(values) {
                     fragments.add(k, point.weight * *value, point.volume, &point.target);
                 }
@@ -582,19 +569,33 @@ impl Distribution {
     }
 }
 
+/// Replace negative values of the distribution of the fragments of a particle by 0. If the function is
+/// invariant, and they are not due to rounding, they are an error, and the result is `true`. The reason for
+/// the difference is that of `check_not_negative`.
+pub(super) fn remove_negative(values: &mut [f64], invariant: bool) -> bool {
+    let largest = values.iter().fold(0.0, |max: f64, v| max.max(v.abs()));
+    let limit = -NEGATIVE_TOLERANCE * largest;
+    let negative = invariant && values.iter().any(|v| *v < limit);
+    // Not `max`, because NaN has to remain
+    for value in values.iter_mut().filter(|v| **v < 0.0) {
+        *value = 0.0;
+    }
+    negative
+}
+
 /// Limits of the intervals for the quadrature: 0, the start of the grid, and the pivots. The number of
 /// fragments that go to each cell is not smooth there.
-fn limits(start: f64, pivots: &[f64]) -> Vec<f64> {
+pub(super) fn limits(start: f64, pivots: &[f64]) -> Vec<f64> {
     let mut limits = vec![0.0];
     if start > 0.0 {
         limits.push(start);
     }
-    limits.extend(pivots);
+    limits.extend(pivots.iter().filter(|pivot| **pivot > 0.0));
     limits
 }
 
 /// Points and weights to integrate from 0 to `parent`, which is one of the limits.
-fn points(rule: &GaussLegendre, limits: &[f64], parent: f64) -> Vec<(f64, f64)> {
+pub(super) fn points(rule: &GaussLegendre, limits: &[f64], parent: f64) -> Vec<(f64, f64)> {
     let mut points = Vec::new();
     for pair in limits.windows(2).take_while(|pair| pair[1] <= parent) {
         let (a, width) = (pair[0], pair[1] - pair[0]);
@@ -610,7 +611,7 @@ fn points(rule: &GaussLegendre, limits: &[f64], parent: f64) -> Vec<(f64, f64)> 
     points
 }
 
-fn check_discrete(fragments: &[(f64, f64)]) -> Result<()> {
+pub(super) fn check_discrete(fragments: &[(f64, f64)]) -> Result<()> {
     let valid = fragments
         .iter()
         .all(|(z, number)| *z > 0.0 && *z < 1.0 && *number > 0.0 && number.is_finite());
