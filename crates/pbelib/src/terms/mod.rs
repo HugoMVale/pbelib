@@ -4,12 +4,15 @@
 //! prepared for a grid (e.g. [`AggregationTerm`]).
 
 mod aggregation;
+mod aggregation2;
 mod breakage;
 mod flow;
 mod growth;
+mod pivots2;
 mod source;
 
 pub use aggregation::{Aggregation, AggregationTerm};
+pub use aggregation2::{Aggregation2, AggregationTerm2};
 pub use breakage::{Breakage, BreakageTerm, Daughters};
 pub use flow::{Flow, FlowFunction, FlowState, FlowTerm};
 pub use growth::{Growth, GrowthRates, GrowthTerm};
@@ -43,6 +46,18 @@ pub struct Rates<'a> {
     pub loss: f64,
 }
 
+/// Rates of birth and death of particles by aggregation or breakage, for two internal coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Rates2<'a> {
+    /// Rate of birth in each cell, as cell averages of the number density.
+    pub birth: &'a [f64],
+    /// Rate of death in each cell; positive if particles disappear.
+    pub death: &'a [f64],
+    /// Rates at which the conserved moments of both coordinates leave the domain of the grid.
+    pub loss: [f64; 2],
+}
+
 /// Where a new particle goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Target {
@@ -65,6 +80,11 @@ struct Pivots {
 
 impl Pivots {
     fn new(grid: &Grid1, moment: f64, rule: OutOfDomain) -> Result<Self> {
+        Self::with_pivots(grid, grid.centers(), moment, rule)
+    }
+
+    /// The same for other pivots than the cell centers. The first one can be 0.
+    fn with_pivots(grid: &Grid1, pivots: &[f64], moment: f64, rule: OutOfDomain) -> Result<Self> {
         if !(moment.is_finite() && moment > 0.0) {
             return Err(Error::invalid("moment", "it must be finite and positive"));
         }
@@ -75,13 +95,15 @@ impl Pivots {
                 "aggregation and breakage require a grid without negative values",
             ));
         }
-        let volumes: Vec<f64> = grid.centers().iter().map(|x| x.powf(moment)).collect();
+        let volumes: Vec<f64> = pivots.iter().map(|x| x.powf(moment)).collect();
         let end = end.powf(moment);
-        let valid = volumes[0] > 0.0 && volumes.windows(2).all(|v| v[0] < v[1]) && end.is_finite();
+        let valid = (volumes[0] > 0.0 || pivots[0] == 0.0)
+            && volumes.windows(2).all(|v| v[0] < v[1])
+            && end.is_finite();
         if !valid {
             return Err(Error::invalid(
                 "moment",
-                "the powers of the cell centers are not distinct in double precision",
+                "the powers of the pivots are not distinct in double precision",
             ));
         }
         Ok(Self {
@@ -90,6 +112,10 @@ impl Pivots {
             end,
             rule,
         })
+    }
+
+    fn contains(&self, volume: f64) -> bool {
+        self.start <= volume && volume <= self.end
     }
 
     /// Distribute a new particle over the pivots.
@@ -105,13 +131,15 @@ impl Pivots {
                 weights: [weight, 1.0 - weight],
             };
         }
-        let inside = self.start <= volume && volume <= self.end;
-        if inside || self.rule == OutOfDomain::Move {
+        if self.contains(volume) || self.rule == OutOfDomain::Move {
             // Only the volume can be conserved with a single pivot
             let lower = above.saturating_sub(1);
+            let pivot = self.volumes[lower];
+            // The only pivot of a grid can be at 0
+            let at_pivot = volume == 0.0 && pivot == 0.0;
             Target {
                 lower,
-                weights: [volume / self.volumes[lower], 0.0],
+                weights: [if at_pivot { 1.0 } else { volume / pivot }, 0.0],
             }
         } else {
             Target {
