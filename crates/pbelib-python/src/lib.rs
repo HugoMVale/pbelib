@@ -220,12 +220,12 @@ impl Pbe1 {
     fn solve<'py>(
         &mut self,
         py: Python<'py>,
-        arguments: Arguments<'py>,
+        arguments: &SolveArguments,
     ) -> PyResult<SolutionData<'py>> {
-        let (problem, options) = arguments.convert()?;
+        let SolveArguments { problem, options } = arguments;
         let pbe = &mut self.0;
         // Other threads can run, except while a function of the user is called
-        let solution = py.detach(move || pbe.solve(&problem, &options));
+        let solution = py.detach(move || pbe.solve(problem, options));
         let solution = solution.map_err(solve_error)?;
         Ok(solution_data(py, &solution, |loss| {
             [loss.moment, loss.lower, loss.upper]
@@ -233,26 +233,31 @@ impl Pbe1 {
     }
 }
 
-/// Arguments of `solve`, in the order of `_Arguments` in the type stubs.
-#[derive(FromPyObject)]
-struct Arguments<'py>(
-    (f64, f64),
-    Values<'py>,
-    Values<'py>,
-    Option<Py<PyAny>>,
-    Option<Values<'py>>,
-    Option<Py<PyAny>>,
-    bool,
-    f64,
-    Option<f64>,
-    Option<Values<'py>>,
-    i64,
-);
+/// Problem and options for `solve`. They are the same for both equations, and a class of its own keeps the
+/// names of the arguments in the errors of their conversion.
+#[pyclass(frozen)]
+struct SolveArguments {
+    problem: pbelib::Problem,
+    options: pbelib::Options,
+}
 
-impl Arguments<'_> {
-    fn convert(self) -> PyResult<(pbelib::Problem, pbelib::Options)> {
-        let Self(tspan, u0, y0, dydt, t_eval, stop, explicit, rtol, atol_u, atol_y, max_steps) =
-            self;
+#[pymethods]
+impl SolveArguments {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        tspan: (f64, f64),
+        u0: Values,
+        y0: Values,
+        dydt: Option<Py<PyAny>>,
+        t_eval: Option<Values>,
+        stop: Option<Py<PyAny>>,
+        explicit: bool,
+        rtol: f64,
+        atol_u: Option<f64>,
+        atol_y: Option<Values>,
+        max_steps: i64,
+    ) -> PyResult<Self> {
         // The function to stop is called at every step, also without a condition, to detect Ctrl-C
         let mut problem = pbelib::Problem::new(tspan, u0.as_slice()?)
             .y0(y0.as_slice()?)
@@ -279,7 +284,7 @@ impl Arguments<'_> {
         if let Some(atol) = atol_y {
             options = options.atol_y(atol.as_slice()?);
         }
-        Ok((problem, options))
+        Ok(Self { problem, options })
     }
 }
 
@@ -461,11 +466,11 @@ impl Pbe2 {
     fn solve<'py>(
         &mut self,
         py: Python<'py>,
-        arguments: Arguments<'py>,
+        arguments: &SolveArguments,
     ) -> PyResult<SolutionData<'py>> {
-        let (problem, options) = arguments.convert()?;
+        let SolveArguments { problem, options } = arguments;
         let pbe = &mut self.0;
-        let solution = py.detach(move || pbe.solve(&problem, &options));
+        let solution = py.detach(move || pbe.solve(problem, options));
         Ok(solution_data(py, &solution.map_err(solve_error)?, losses2))
     }
 }
@@ -476,7 +481,7 @@ mod _core {
     use pyo3::prelude::*;
 
     #[pymodule_export]
-    use super::{Grid1, Grid2, IntegrationError, Pbe1, Pbe2};
+    use super::{Grid1, Grid2, IntegrationError, Pbe1, Pbe2, SolveArguments};
 
     #[pymodule_init]
     fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -337,7 +337,7 @@ class Pbe1:
             max_steps=max_steps,
         )
         with self._pool.use() as core:
-            data = solution_data(shape, core.solve(arguments))
+            data = solution_data(shape, 3, core.solve(arguments))
         return Solution(
             grid=self._grid,
             t=data.t,

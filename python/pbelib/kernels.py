@@ -241,6 +241,8 @@ def total(kernel: Kernel | PairFunction) -> Kernel2 | PairFunction2:
     """
     if isinstance(kernel, Kernel):
         return Kernel2(kernel)
+    if isinstance(kernel, Kernel2):
+        raise TypeError("the kernel is already for two internal coordinates")
     if isinstance(kernel, Invariant):
         function = kernel.function
         return Invariant(lambda x1, x2, xp1, xp2: function(x1 + x2, xp1 + xp2))

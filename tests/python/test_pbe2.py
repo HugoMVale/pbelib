@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from pbelib import (
+    Aggregation,
     Aggregation2,
     Breakage2,
     Daughters,
@@ -18,6 +19,7 @@ from pbelib import (
     Grid2,
     Growth2,
     Invariant,
+    Pbe1,
     Pbe2,
     Source2,
     kernels,
@@ -349,6 +351,12 @@ def test_errors():
             Pbe2(grid, aggregation=Aggregation2(untyped(frequency)))
     with pytest.raises(TypeError, match="use `total` first"):
         kernels.sticking(untyped(kernels.constant(1)), (1, 1, 1))
+    for kernel in (kernels.total(1), kernels.sticking(1, (1, 1, 1))):
+        # Otherwise, `t` and `y` would be taken as coordinates
+        with pytest.raises(TypeError, match="already for two internal coordinates"):
+            kernels.total(untyped(kernel))
+        with pytest.raises(TypeError, match="for two internal coordinates"):
+            Pbe1(grid.x1, aggregation=Aggregation(untyped(kernel)))
     with pytest.raises(TypeError, match=r"Daughters2.same_composition\(Daughters.equal"):
         Pbe2(grid, breakage=Breakage2(1, untyped(Daughters.equal(2))))
     with pytest.raises(TypeError, match="class methods"):

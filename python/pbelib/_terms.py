@@ -16,7 +16,7 @@ from pbelib._functions import (
     coordinate_function,
     scalar_function,
 )
-from pbelib.kernels import Kernel
+from pbelib.kernels import Kernel, Kernel2
 
 type OutOfDomain = Literal["discard", "move"]
 # Volume fractions and numbers, or a function of the volume fraction
@@ -129,6 +129,8 @@ class Aggregation:
     out_of_domain: OutOfDomain = "discard"
 
     def _native(self):
+        if isinstance(self.frequency, Kernel2):
+            raise TypeError("the kernel is for two internal coordinates")
         if isinstance(self.frequency, Kernel):
             frequency = (self.frequency.name, self.frequency.coefficient)
         else:

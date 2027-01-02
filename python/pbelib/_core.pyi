@@ -21,27 +21,28 @@ type _Pair2 = (
 type _Daughters2 = (
     tuple[_Daughters] | Sequence[tuple[float, float, float]] | tuple[_Function, bool]
 )
-# Arguments of `solve`: tspan, u0, y0, dydt, t_eval, stop, explicit, rtol, atol_u, atol_y,
-# max_steps
-type _Arguments = tuple[
-    tuple[float, float],
-    _Array,
-    _Array,
-    _Function | None,
-    _Array | None,
-    _Function | None,
-    bool,
-    float,
-    float | None,
-    _Array | None,
-    int,
-]
 # Times, u, y, losses, whether the condition was met, statistics
 type _Solution = tuple[_Array, _Array, _Array, _Array, bool, list[int]]
 
 __version__: str
 
 class IntegrationError(RuntimeError): ...
+
+class SolveArguments:
+    def __init__(
+        self,
+        tspan: tuple[float, float],
+        u0: _Array,
+        y0: _Array,
+        dydt: _Function | None,
+        t_eval: _Array | None,
+        stop: _Function | None,
+        explicit: bool,
+        rtol: float,
+        atol_u: float | None,
+        atol_y: _Array | None,
+        max_steps: int,
+    ) -> None: ...
 
 class Grid1:
     @staticmethod
@@ -76,7 +77,7 @@ class Pbe1:
     def rhs(self, t: float, u: _Array, y: _Array) -> _Array: ...
     def jacobian(self, t: float, u: _Array, y: _Array) -> _Array: ...
     def losses(self, t: float, u: _Array, y: _Array) -> list[float]: ...
-    def solve(self, arguments: _Arguments) -> _Solution: ...
+    def solve(self, arguments: SolveArguments) -> _Solution: ...
 
 class Grid2:
     def __init__(
@@ -106,4 +107,4 @@ class Pbe2:
         self, t: float, u: _Array, y: _Array, approximate: bool
     ) -> tuple[_Array, NDArray[np.int64], NDArray[np.int64]]: ...
     def losses(self, t: float, u: _Array, y: _Array) -> list[float]: ...
-    def solve(self, arguments: _Arguments) -> _Solution: ...
+    def solve(self, arguments: SolveArguments) -> _Solution: ...

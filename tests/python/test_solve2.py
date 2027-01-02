@@ -181,6 +181,9 @@ def test_stop(method):
     assert_allclose(solution.u[-1], [[9, 9]], rtol=1e-8)
     assert_array_equal(solution.y, [[9], [9], [9]])
     assert solution.statistics.steps > 0
+    empty = pbe.solve((0, 1), [0, 0], t_eval=[], method=method, atol_u=1e-9)
+    assert empty.u.shape == (0, 1, 2)
+    assert empty.losses.upper.shape == (0, 2)
 
 
 @pytest.mark.parametrize("name", ["dydt", "stop", "rate"])

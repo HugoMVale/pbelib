@@ -7,6 +7,7 @@ from typing import Literal, NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike
 
+from pbelib import _core
 from pbelib._functions import FloatArray, environment, results, vector
 
 type Method = Literal["bdf", "tsit45"]
@@ -125,7 +126,7 @@ def solve_arguments(
     atol_u: float | None,
     atol_y: ArrayLike | None,
     max_steps: int,
-) -> tuple:
+) -> _core.SolveArguments:
     """Convert the arguments of `solve` to those of the native module.
 
     Parameters
@@ -141,7 +142,7 @@ def solve_arguments(
 
     Returns
     -------
-    tuple
+    SolveArguments
         Arguments.
     """
     if method not in ("bdf", "tsit45"):
@@ -170,7 +171,7 @@ def solve_arguments(
                 )
             return value
 
-    return (
+    return _core.SolveArguments(
         (start, end),
         u0,
         environment(y0, "y0"),
@@ -196,13 +197,15 @@ class SolutionData(NamedTuple):
     statistics: Statistics
 
 
-def solution_data(shape: tuple[int, ...], data: tuple) -> SolutionData:
+def solution_data(shape: tuple[int, ...], nlosses: int, data: tuple) -> SolutionData:
     """Convert the result of the native module.
 
     Parameters
     ----------
     shape : tuple of int
         Shape of the number density for one time.
+    nlosses : int
+        Number of values of the losses for one time.
     data : tuple
         Result of `solve` of the native module.
 
@@ -216,7 +219,7 @@ def solution_data(shape: tuple[int, ...], data: tuple) -> SolutionData:
         t=t,
         u=u.reshape(len(t), *shape),
         y=y.reshape(len(t), -1) if len(y) else np.zeros((len(t), 0)),
-        losses=losses.reshape(len(t), -1),
+        losses=losses.reshape(len(t), nlosses),
         stop_reason="condition" if condition else "completed",
         statistics=Statistics(*statistics),
     )
