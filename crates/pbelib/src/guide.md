@@ -317,7 +317,7 @@ If this is the only mode you need, disable the default features. The library the
 
 ```toml
 [dependencies]
-pbelib = { version = "0.1", default-features = false }
+pbelib = { version = "0.2", default-features = false }
 ```
 
 # Two internal coordinates

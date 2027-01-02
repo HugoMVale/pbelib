@@ -1,23 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-- Rust: `Grid2`, a grid for two internal coordinates, and `Aggregation2`, aggregation by the method of
-  [Vale and McKenna (2005)](https://doi.org/10.1021/ie050179s).
-- Rust: `Breakage2`, breakage with fragments of the same composition, given fragments, or any density.
-- Rust: `Growth2`, growth in both coordinates with WENO reconstruction, and nucleation.
-- Rust: `Pbe2`, the equation with two internal coordinates: `rhs`, `losses`, a sparse `jacobian`, and `solve`. Sources and
-  flows are `Source2` and `Flow2`.
-- Rust: kernels for two coordinates, `kernels::total` and `kernels::sticking`.
-- Python: the same for two internal coordinates, with `Grid2`, `Pbe2`, `Solution2`, `Losses2`, `Aggregation2`, `Breakage2`,
-  `Daughters2`, `Growth2`, `Source2`, `Flow2`, `kernels.total` and `kernels.sticking`. The number density has the shape
-  `(n1, n2)`, and `jacobian` and `approximate_jacobian` give sparse matrices of SciPy.
+Population balance equations with two internal coordinates, such as the masses of two components, or the length and the
+width of crystals. Results with one coordinate do not change.
+
+New, in Rust and Python:
+
+- `Grid2` and `Pbe2`, with both modes, `solve` and `rhs`. The Jacobian is sparse: `jacobian` is exact, and
+  `approximate_jacobian` is for implicit solvers. In Python, both need SciPy.
+- `Aggregation2`, by the method of [Vale and McKenna (2005)](https://doi.org/10.1021/ie050179s). It conserves the amounts of both
+  components, and pure particles can stay exactly pure.
+- `Breakage2`, with fragments of the same composition, given fragments, or any density, see `Daughters2`.
+- `Growth2`, with WENO reconstruction in both coordinates, and nucleation.
+- `Source2` and `Flow2`.
+- Aggregation frequencies for two coordinates: `kernels.total` and `kernels.sticking`.
 - `Pbe2` can use several threads for aggregation, with the option `threads`. The results do not depend on it.
-- Documentation: both guides, the theory, the gallery and the benchmarks include two internal coordinates.
-- Rust, breaking: one trait `Function<N>` replaces `RateFunction` (`N = 1`) and `PairFunction` (`N = 2`). The values of
-  the internal coordinate are given to `evaluate` as an array of slices.
-- Rust, breaking: `Solution` is generic over the grid. `Solution` without parameters is still that of `Pbe1`.
-- Python, breaking: the arguments of the functions in `kernels` are called `x` and `xp`, not `x1` and `x2`.
+- The guides, the theory, the gallery and the benchmarks include two coordinates.
+
+Breaking changes in Rust:
+
+- One trait `Function<N>` replaces `RateFunction`, which is now `Function<1>`, and `PairFunction`, now `Function<2>`. The
+  method `evaluate` receives the values of the internal coordinate as an array of slices: `x: [&[f64]; N]`.
+- `Solution` is generic over the grid. Without parameters, it is still that of `Pbe1`.
+
+Breaking change in Python:
+
+- The arguments of the frequencies in `kernels` are called `x` and `xp`, not `x1` and `x2`. This only matters if they are given by name.
+
+Other changes:
+
+- Rust: the feature `solver` has the new direct dependencies `faer` and `diffsol-la`. Without it, there are still no dependencies.
 
 ## 0.1.0
 

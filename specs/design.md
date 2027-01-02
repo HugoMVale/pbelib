@@ -11,8 +11,8 @@ work departs from the design, this file is updated in the same pull request.
 - **Embedded mode**: `pbe.rhs(...)` returns the right-hand side, for any external ODE or nonlinear
   solver.
 - Version 0.1 has one internal coordinate. Version 0.2 adds two, see
-  [Two internal coordinates](#two-internal-coordinates). That section is the design; the milestones M14 to M21 of the
-  plan show what exists already.
+  [Two internal coordinates](#two-internal-coordinates). That section is the design; the milestones M13 to M21 of the
+  plan show how it was done.
 
 ## Equation
 
