@@ -8,23 +8,28 @@ mod aggregation2;
 mod breakage;
 mod breakage2;
 mod flow;
+mod flow2;
 mod growth;
 mod growth2;
 mod pivots2;
 mod source;
+mod source2;
 
 pub use aggregation::{Aggregation, AggregationTerm};
 pub use aggregation2::{Aggregation2, AggregationTerm2};
 pub use breakage::{Breakage, BreakageTerm, Daughters};
 pub use breakage2::{Breakage2, BreakageTerm2, Daughters2};
 pub use flow::{Flow, FlowFunction, FlowState, FlowTerm};
+pub use flow2::{Flow2, FlowTerm2};
 pub use growth::{Growth, GrowthRates, GrowthTerm};
 pub use growth2::{Growth2, GrowthRates2, GrowthTerm2};
 pub use source::{Source, SourceTerm};
+pub use source2::{Source2, SourceTerm2};
 
 use crate::error::{Error, Result, check_finite};
 use crate::function::Function;
-use crate::grid::{AVERAGE_POINTS, Grid1, average};
+use crate::grid::{Grid1, average};
+use crate::grid2::Grid2;
 
 /// What happens to particles that are formed outside the domain of the grid, or grow out of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -236,25 +241,30 @@ impl<const N: usize> Stored<N> {
 }
 
 /// Averages of a function of the user over each cell.
-struct Averages {
+struct Averages<const N: usize = 1> {
     /// Name of the function for the error messages.
     name: &'static str,
-    points: Stored,
-    /// Weights of the points, divided by the width of the cell.
+    points: Stored<N>,
+    /// Weights of the points, divided by the size of the cell.
     weights: Vec<f64>,
     values: Vec<f64>,
 }
 
-impl Averages {
-    /// Prepare the averages. If the function is invariant, they are computed now.
-    fn new(name: &'static str, function: Box<dyn Function<1>>, grid: &Grid1) -> Result<Self> {
-        let (x, weights) = grid.average_points();
+impl<const N: usize> Averages<N> {
+    /// Prepare the averages, given the coordinates and the weights of the points of all cells. If the
+    /// function is invariant, they are computed now.
+    fn new(
+        name: &'static str,
+        function: Box<dyn Function<N>>,
+        (x, weights): ([Vec<f64>; N], Vec<f64>),
+        ncells: usize,
+    ) -> Result<Self> {
         let invariant = function.is_invariant();
         let mut averages = Self {
             name,
-            points: Stored::new(function, [x]),
+            points: Stored::new(function, x),
             weights,
-            values: vec![0.0; grid.ncells()],
+            values: vec![0.0; ncells],
         };
         if invariant {
             averages.update(0.0, &[])?;
@@ -264,12 +274,28 @@ impl Averages {
 
     fn update(&mut self, t: f64, y: &[f64]) -> Result<&[f64]> {
         let (name, weights, averages) = (self.name, &self.weights, &mut self.values);
+        let points = weights.len() / averages.len();
         self.points.update(t, y, |values| {
             check_finite(name, values)?;
-            *averages = average(weights, values, AVERAGE_POINTS)?;
+            *averages = average(weights, values, points)?;
             Ok(())
         })?;
         Ok(&self.values)
+    }
+}
+
+impl Averages {
+    /// Averages over the cells of a grid with one coordinate.
+    fn on_line(name: &'static str, function: Box<dyn Function<1>>, grid: &Grid1) -> Result<Self> {
+        let (x, weights) = grid.average_points();
+        Self::new(name, function, ([x], weights), grid.ncells())
+    }
+}
+
+impl Averages<2> {
+    /// Averages over the cells of a grid with two coordinates.
+    fn on_plane(name: &'static str, function: Box<dyn Function<2>>, grid: &Grid2) -> Result<Self> {
+        Self::new(name, function, grid.average_points(), grid.ncells())
     }
 }
 
@@ -294,6 +320,51 @@ pub struct Losses {
     pub upper: f64,
 }
 
+/// What leaves the domain of a grid with two coordinates, per unit of volume of the system. It is not
+/// reduced by outflow.
+///
+/// These are rates in the result of [`Pbe2::losses`](crate::Pbe2::losses), and totals since the initial
+/// time in [`Solution`]. In each array, the first value is for `x1` and the second for `x2`.
+///
+#[cfg_attr(feature = "solver", doc = "[`Solution`]: crate::Solution")]
+#[cfg_attr(
+    not(feature = "solver"),
+    doc = "[`Solution`]: https://docs.rs/pbelib/latest/pbelib/struct.Solution.html"
+)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Losses2 {
+    /// Conserved moments of both coordinates, of the particles that are formed by aggregation and
+    /// breakage outside the grid.
+    pub moments: [f64; 2],
+    /// Number of particles that reach the lower limit of each coordinate by negative growth.
+    pub lower: [f64; 2],
+    /// Number of particles that reach the upper limit of each coordinate by growth.
+    pub upper: [f64; 2],
+}
+
+/// Number of values of [`Losses2`].
+#[cfg(feature = "solver")]
+pub(crate) const LOSSES2: usize = 6;
+
+impl Losses2 {
+    /// All values, in the order of the rows of the Jacobian for the losses.
+    #[cfg(feature = "solver")]
+    pub(crate) fn to_array(self) -> [f64; LOSSES2] {
+        let ([m1, m2], [l1, l2], [u1, u2]) = (self.moments, self.lower, self.upper);
+        [m1, m2, l1, l2, u1, u2]
+    }
+
+    #[cfg(feature = "solver")]
+    pub(crate) fn from_array([m1, m2, l1, l2, u1, u2]: [f64; LOSSES2]) -> Self {
+        Self {
+            moments: [m1, m2],
+            lower: [l1, l2],
+            upper: [u1, u2],
+        }
+    }
+}
+
 /// Matrix of derivatives, stored by rows. The rate of `u[i]` is in row `i`, and `u[j]` in column `j`.
 pub(crate) struct Jacobian<'a> {
     values: &'a mut [f64],
@@ -308,9 +379,8 @@ const LOSS_LOWER: usize = 1;
 const LOSS_UPPER: usize = 2;
 
 impl<'a> Jacobian<'a> {
-    /// Create a matrix with zeros.
-    pub(crate) fn zeros(values: &'a mut [f64], ncolumns: usize, losses: Option<usize>) -> Self {
-        values.fill(0.0);
+    /// Use `values` for the matrix, without changing them.
+    pub(crate) fn new(values: &'a mut [f64], ncolumns: usize, losses: Option<usize>) -> Self {
         Self {
             values,
             ncolumns,

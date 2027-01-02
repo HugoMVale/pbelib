@@ -72,7 +72,8 @@ pub trait FlowFunction: Send + Sync {
     fn evaluate(&self, t: f64, y: &[f64]) -> Result<FlowState>;
 }
 
-struct Closure<F>(F);
+/// Closure as a [`FlowFunction`].
+pub(super) struct Closure<F>(pub(super) F);
 
 impl<F> FlowFunction for Closure<F>
 where
@@ -149,14 +150,11 @@ impl Flow {
     ///
     /// If the density of the inflow is [`Invariant`](crate::function::Invariant) and not valid.
     pub fn on(self, grid: &Grid1) -> Result<FlowTerm> {
-        Ok(FlowTerm {
-            state: self.state,
-            inlet: self
-                .inlet
-                .map(|density| Averages::new("inlet density", density, grid))
-                .transpose()?,
-            net: vec![0.0; grid.ncells()],
-        })
+        let inlet = self
+            .inlet
+            .map(|density| Averages::on_line("inlet density", density, grid))
+            .transpose()?;
+        Ok(FlowTerm(FlowRate::new(self.state, inlet, grid.ncells())))
     }
 }
 
@@ -169,11 +167,7 @@ impl fmt::Debug for Flow {
 }
 
 /// Flow on a given grid. Created by [`Flow::on`].
-pub struct FlowTerm {
-    state: Box<dyn FlowFunction>,
-    inlet: Option<Averages>,
-    net: Vec<f64>,
-}
+pub struct FlowTerm(FlowRate<1>);
 
 impl FlowTerm {
     /// Compute the rate of change of the number density, as cell averages.
@@ -189,6 +183,48 @@ impl FlowTerm {
     /// If the length of `u` is not the number of cells, if a function fails or is not finite, if the
     /// volume is not positive, or if a flow rate is negative.
     pub fn rate(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<&[f64]> {
+        self.0.rate(t, u, y)
+    }
+
+    /// Add the derivatives of the rate with respect to `u`.
+    pub(crate) fn add_jacobian(&mut self, t: f64, y: &[f64], out: &mut Jacobian) -> Result<()> {
+        let dilution = self.0.dilution(t, y)?;
+        for i in 0..self.0.net.len() {
+            out.add(i, i, -dilution);
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for FlowTerm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FlowTerm")
+            .field("ncells", &self.0.net.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Rate of change by flow, for `N` internal coordinates.
+pub(super) struct FlowRate<const N: usize> {
+    state: Box<dyn FlowFunction>,
+    inlet: Option<Averages<N>>,
+    net: Vec<f64>,
+}
+
+impl<const N: usize> FlowRate<N> {
+    pub(super) fn new(
+        state: Box<dyn FlowFunction>,
+        inlet: Option<Averages<N>>,
+        ncells: usize,
+    ) -> Self {
+        Self {
+            state,
+            inlet,
+            net: vec![0.0; ncells],
+        }
+    }
+
+    pub(super) fn rate(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<&[f64]> {
         check_len("u", u, self.net.len())?;
         let state = self.state(t, y)?;
         let dilution = dilution(&state);
@@ -204,13 +240,9 @@ impl FlowTerm {
         Ok(&self.net)
     }
 
-    /// Add the derivatives of the rate with respect to `u`.
-    pub(crate) fn add_jacobian(&mut self, t: f64, y: &[f64], out: &mut Jacobian) -> Result<()> {
-        let dilution = dilution(&self.state(t, y)?);
-        for i in 0..self.net.len() {
-            out.add(i, i, -dilution);
-        }
-        Ok(())
+    /// Relative rate at which the number density of all cells decreases.
+    pub(super) fn dilution(&self, t: f64, y: &[f64]) -> Result<f64> {
+        Ok(dilution(&self.state(t, y)?))
     }
 
     fn state(&self, t: f64, y: &[f64]) -> Result<FlowState> {
@@ -220,15 +252,6 @@ impl FlowTerm {
     }
 }
 
-impl fmt::Debug for FlowTerm {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FlowTerm")
-            .field("ncells", &self.net.len())
-            .finish_non_exhaustive()
-    }
-}
-
-/// Relative rate at which the number density decreases.
 fn dilution(state: &FlowState) -> f64 {
     (state.outflow + state.volume_change) / state.volume
 }

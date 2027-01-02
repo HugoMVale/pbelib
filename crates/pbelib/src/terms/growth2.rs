@@ -35,6 +35,10 @@ use crate::weno::{WINDOW, window_index};
 /// about 50 cells per coordinate this additional error is small, and the errors decrease with a
 /// higher order.
 ///
+/// Nuclei can form a line of particles that is much narrower than the cells. Then the widths of adjacent cells
+/// should differ by less than a factor of 1.5. With a factor of 1.7, order 5 amplifies rounding errors: the
+/// number of particles is right, but 10% of them are in other cells. Order 3 does not have this problem.
+///
 /// All particles of a cell are spread over it, also in the cells with pivots at 0, see
 /// [`Grid2::pivots_at_start`]. Growth therefore cannot represent pure particles exactly.
 ///
@@ -304,10 +308,6 @@ impl GrowthTerm2 {
     /// `row` that of the rate of change. Values for the same position have to be added. The particles that leave
     /// the grid are given to `leave(limit, column, value)`, where `limit` is 0 and 1 for the lower and upper
     /// limits of `x1`, and 2 and 3 for those of `x2`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the equation (M18) will use it")
-    )]
     pub(crate) fn add_jacobian(
         &mut self,
         t: f64,

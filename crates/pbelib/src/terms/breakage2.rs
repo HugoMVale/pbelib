@@ -110,6 +110,10 @@ impl Breakage2 {
         self
     }
 
+    pub(crate) fn conserved_moments(&self) -> [f64; 2] {
+        self.moments
+    }
+
     /// Prepare the term for a grid.
     ///
     /// # Errors
@@ -355,11 +359,7 @@ impl BreakageTerm2 {
 
     /// Give all derivatives of the net rates to `add(row, column, value)`, where `column` is the index of
     /// `u`, and `row` that of the rate of change. The two rows after the cells are the losses of both volumes.
-    /// Values for the same position have to be added.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the equation (M18) will use it")
-    )]
+    /// Values for the same position have to be added. The positions do not depend on the frequency.
     pub(crate) fn add_jacobian(
         &mut self,
         t: f64,
@@ -369,9 +369,6 @@ impl BreakageTerm2 {
         self.update(t, y)?;
         let (n, areas) = (self.grid.ncells(), self.grid.areas());
         for (k, &frequency) in self.values.iter().enumerate() {
-            if frequency == 0.0 {
-                continue;
-            }
             add(k, k, -frequency);
             let events = frequency * areas[k];
             for (cell, number) in self.fragments.column(k) {
@@ -384,6 +381,26 @@ impl BreakageTerm2 {
             }
         }
         Ok(())
+    }
+
+    /// Give all positions where the derivatives can have values to `insert(row, column)`, if they change with
+    /// time or environment. Small fragments with a different composition can be outside them.
+    #[cfg(feature = "solver")]
+    pub(crate) fn variable_positions(&self, mut insert: impl FnMut(usize, usize)) {
+        let variable = |d: &Distribution| !d.function.is_invariant();
+        if !self.distribution.as_ref().is_some_and(variable) {
+            return;
+        }
+        let ([n1, n2], n) = (self.grid.shape(), self.grid.ncells());
+        for (i, j) in (0..n1).flat_map(|i| (0..n2).map(move |j| (i, j))) {
+            let column = i * n2 + j;
+            // No fragment is larger than the particle
+            for row in (0..=i).flat_map(|i| (0..=j).map(move |j| i * n2 + j)) {
+                insert(row, column);
+            }
+            insert(n, column);
+            insert(n + 1, column);
+        }
     }
 
     /// Evaluate the functions of the user, and check the fragments of the particles that break.

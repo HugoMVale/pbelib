@@ -154,7 +154,7 @@ impl Grid2 {
 
     /// Coordinates of the points where a function has to be evaluated to compute its averages, one cell
     /// after the other, and their weights.
-    fn average_points(&self) -> ([Vec<f64>; 2], Vec<f64>) {
+    pub(crate) fn average_points(&self) -> ([Vec<f64>; 2], Vec<f64>) {
         let [(x1, w1), (x2, w2)] = [&self.axes[0], &self.axes[1]].map(Grid1::average_points);
         let (mut points, mut weights) = ([vec![], vec![]], vec![]);
         for (x1, w1) in x1.chunks(AVERAGE_POINTS).zip(w1.chunks(AVERAGE_POINTS)) {

@@ -106,6 +106,10 @@ impl Aggregation2 {
         self
     }
 
+    pub(crate) fn conserved_moments(&self) -> [f64; 2] {
+        self.moments
+    }
+
     /// Prepare the term for a grid.
     ///
     /// # Errors
@@ -305,10 +309,6 @@ impl AggregationTerm2 {
     /// Give all derivatives of the net rates to `add(row, column, value)`, where `column` is the index of
     /// `u`, and `row` that of the rate of change. The two rows after the cells are the losses of both volumes.
     /// Values for the same position have to be added.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the equation (M18) will use it")
-    )]
     pub(crate) fn add_jacobian(
         &mut self,
         t: f64,
@@ -354,10 +354,6 @@ impl AggregationTerm2 {
 
     /// Derivatives of the rate of death in each cell with respect to `u` of the same cell. This is an
     /// approximation of the negative Jacobian that keeps the matrix sparse.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the equation (M18) will use it")
-    )]
     pub(crate) fn death_derivatives(&mut self, t: f64, u: &[f64], y: &[f64]) -> Result<Vec<f64>> {
         check_len("u", u, self.grid.ncells())?;
         self.update_values(t, y)?;

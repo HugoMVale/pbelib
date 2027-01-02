@@ -2,19 +2,28 @@
 //!
 //! The solver is an implementation detail, and none of its types are public.
 
+mod bordered;
+mod equations;
+
 use std::cell::{Cell, RefCell};
 use std::fmt;
 
 use diffsol::error::OdeSolverError;
+use diffsol::matrix::{MatrixCommon, MatrixRef};
+use diffsol::vector::VectorRef;
 use diffsol::{
-    DiffsolError, NalgebraLU, NalgebraMat, NalgebraVec, OdeBuilder, OdeEquations, OdeSolverMethod,
-    OdeSolverStopReason,
+    Bdf, DefaultDenseMatrix, DiffsolError, OdeBuilder, OdeEquations, OdeSolverMethod,
+    OdeSolverStopReason, Vector,
 };
 
 use crate::error::{Error, Result, check_finite, check_len};
 use crate::grid::{Grid, Grid1};
+use crate::grid2::Grid2;
 use crate::pbe::Pbe1;
-use crate::terms::{Jacobian, Losses};
+use crate::pbe2::{Derivatives, Pbe2};
+use crate::sparse::{Pattern, SparseMatrix};
+use crate::terms::{Jacobian, LOSSES2, Losses, Losses2};
+use equations::{DenseMatrix, Equations, MatrixOf, StateMatrix};
 
 /// Default absolute tolerance, relative to the relative tolerance and to the typical values.
 const DEFAULT_ATOL: f64 = 1e-3;
@@ -60,7 +69,7 @@ impl<F: Fn(f64, &[f64], &[f64]) -> f64 + Send + Sync> StopFunction for Closure<F
     }
 }
 
-/// Initial value problem for [`Pbe1::solve`].
+/// Initial value problem for [`Pbe1::solve`] and [`Pbe2::solve`].
 ///
 /// # Examples
 ///
@@ -219,7 +228,7 @@ pub enum Method {
     Tsit45,
 }
 
-/// Options of the integration for [`Pbe1::solve`].
+/// Options of the integration for [`Pbe1::solve`] and [`Pbe2::solve`].
 ///
 /// # Examples
 ///
@@ -267,7 +276,7 @@ impl Options {
     /// Set the absolute tolerance for `u`, in the units of the number density.
     ///
     /// By default, there is a different value for each cell. It is the density for which the number of
-    /// particles in the cell, and the moments of order 1, 2 and 3, are a fraction `rtol/1000` of the
+    /// particles in the cell, and the moments of order 1, 2 and 3 of each coordinate, are a fraction `rtol/1000` of the
     /// initial total. If there are no particles at the initial time, their rates of formation are used
     /// instead.
     #[must_use]
@@ -428,6 +437,19 @@ impl Solution {
     }
 }
 
+impl Solution<Grid2> {
+    /// Moment of the number density for each time, see [`Grid2::moment`].
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`Grid2::moment`].
+    pub fn moments(&self, orders: [f64; 2]) -> Result<Vec<f64>> {
+        (0..self.len())
+            .map(|i| self.grid.moment(self.u(i), orders))
+            .collect()
+    }
+}
+
 /// What leaves the domain, as part of the state of the solver.
 pub(crate) trait StoredLosses {
     /// Number of values.
@@ -441,6 +463,8 @@ pub(crate) trait StoredLosses {
 /// Equation that can be integrated, for any number of internal coordinates.
 pub(crate) trait Equation {
     type Grid: Grid<Losses: StoredLosses>;
+    /// Matrix for the derivatives of the whole state.
+    type Matrix: StateMatrix;
 
     fn grid(&self) -> &Self::Grid;
 
@@ -453,8 +477,19 @@ pub(crate) trait Equation {
         dudt: &mut [f64],
     ) -> Result<<Self::Grid as Grid>::Losses>;
 
-    /// Add the derivatives of the right-hand side and of the losses with respect to `u`.
-    fn add_jacobian(&mut self, t: f64, u: &[f64], y: &[f64], out: &mut Jacobian) -> Result<()>;
+    /// Create the matrix for the derivatives of a state with `u`, `ny` environment variables and the losses.
+    fn matrix(&mut self, t: f64, u: &[f64], y: &[f64], ny: usize) -> Result<Self::Matrix>;
+
+    /// Add the derivatives of the right-hand side and of the losses with respect to `u`. They can be
+    /// approximate, if Newton's method still converges.
+    fn add_jacobian(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        ny: usize,
+        out: &mut Self::Matrix,
+    ) -> Result<()>;
 
     /// Density in each cell that is typical for a distribution `u`, or infinite if it is empty.
     fn typical(&self, u: &[f64]) -> Vec<f64>;
@@ -484,7 +519,7 @@ fn push<G: Grid<Losses: StoredLosses>>(
 ///
 /// The state has `u`, `y` if it is not constant, and the losses. The time goes from 0 to 1, because the
 /// solver has absolute limits for the steps, which would depend on the unit of time.
-struct System<'a, E> {
+struct System<'a, E: Equation> {
     pbe: &'a mut E,
     problem: &'a Problem,
     ncells: usize,
@@ -492,9 +527,8 @@ struct System<'a, E> {
     ny: usize,
     /// Typical values of `u` and `y`.
     typical: Vec<f64>,
-    jacobian: Vec<f64>,
-    /// Time and state for which the Jacobian is valid.
-    jacobian_at: Option<(f64, Vec<f64>)>,
+    /// Derivatives of the state, if the method needs them.
+    jacobian: Option<E::Matrix>,
     /// First sign of the stop function, or None while it has been 0 since the initial time.
     stop_sign: Option<f64>,
     statistics: Statistics,
@@ -511,8 +545,7 @@ impl<'a, E: Equation> System<'a, E> {
             ncells,
             ny,
             typical: Vec::new(),
-            jacobian: Vec::new(),
-            jacobian_at: None,
+            jacobian: None,
             stop_sign: None,
             statistics: Statistics::default(),
         };
@@ -639,43 +672,31 @@ impl<'a, E: Equation> System<'a, E> {
         Ok(atol)
     }
 
-    /// Product of the Jacobian and `v`.
-    fn jacobian_product(
-        &mut self,
-        s: f64,
-        state: &[f64],
-        v: &[f64],
-        out: &mut [f64],
-    ) -> Result<()> {
-        #[allow(clippy::float_cmp)] // It is only valid for the same values
-        let valid = self
-            .jacobian_at
-            .as_ref()
-            .is_some_and(|(last_s, last)| *last_s == s && last == state);
-        if !valid {
-            self.jacobian_at = None;
-            self.update_jacobian(s, state)?;
-            self.jacobian_at = Some((s, state.to_vec()));
+    /// Create the matrix for the derivatives, with the structure for all times.
+    fn prepare_jacobian(&mut self) -> Result<&E::Matrix> {
+        let (problem, t) = (self.problem, self.problem.tspan.0);
+        let matrix = self.pbe.matrix(t, &problem.u0, &problem.y0, self.ny)?;
+        Ok(self.jacobian.insert(matrix))
+    }
+
+    fn write_jacobian(&mut self, s: f64, state: &[f64], out: &mut MatrixOf<E>) -> Result<()> {
+        self.statistics.jacobian_evaluations += 1;
+        if self.jacobian.is_none() {
+            self.prepare_jacobian()?;
         }
-        // The solver asks for one column at a time
-        out.fill(0.0);
-        for (j, v) in v.iter().enumerate().filter(|(_, v)| **v != 0.0) {
-            let column = self.jacobian[j..].iter().step_by(state.len());
-            for (out, value) in out.iter_mut().zip(column) {
-                *out += v * value;
-            }
+        if let Some(mut jacobian) = self.jacobian.take() {
+            jacobian.reset();
+            self.add_jacobian(s, state, &mut jacobian)?;
+            jacobian.write(self.problem.tspan.1 - self.problem.tspan.0, out);
+            self.jacobian = Some(jacobian);
         }
         Ok(())
     }
 
-    fn update_jacobian(&mut self, s: f64, state: &[f64]) -> Result<()> {
-        self.statistics.jacobian_evaluations += 1;
+    /// Add the derivatives with respect to the state, where the rates are for the original time.
+    fn add_jacobian(&mut self, s: f64, state: &[f64], out: &mut E::Matrix) -> Result<()> {
         let n = state.len();
         let ncells = self.ncells;
-        let mut jacobian = std::mem::take(&mut self.jacobian);
-        jacobian.resize(n * n, 0.0);
-        let mut out = Jacobian::zeros(&mut jacobian, n, Some(ncells + self.ny));
-
         let (t, span) = (self.time(s), self.problem.tspan.1 - self.problem.tspan.0);
 
         // The environment depends on functions of the user, so finite differences are needed. They are
@@ -717,18 +738,13 @@ impl<'a, E: Equation> System<'a, E> {
         } else {
             &self.problem.y0
         };
-        self.pbe.add_jacobian(t, u, y, &mut out)?;
-        for value in &mut jacobian {
-            *value *= span;
-        }
-        self.jacobian = jacobian;
-        Ok(())
+        self.pbe.add_jacobian(t, u, y, self.ny, out)
     }
 }
 
 /// The solver cannot receive errors from the equations. The first one is stored here, and all results
 /// after it are NaN.
-struct Guard<'a, E> {
+struct Guard<'a, E: Equation> {
     system: RefCell<System<'a, E>>,
     error: RefCell<Option<Error>>,
     /// Last time that was reached.
@@ -744,6 +760,19 @@ impl<'a, E: Equation> Guard<'a, E> {
             }
         }
         out.fill(f64::NAN);
+    }
+
+    /// Write the Jacobian of the state, which is NaN after an error.
+    fn write_jacobian(&self, s: f64, state: &[f64], out: &mut MatrixOf<E>) {
+        if self.error.borrow().is_none() {
+            match (self.system.borrow_mut()).write_jacobian(s, state, out) {
+                Ok(()) => return,
+                Err(error) => *self.error.borrow_mut() = Some(error),
+            }
+        }
+        if let Some(matrix) = &self.system.borrow().jacobian {
+            matrix.write(f64::NAN, out);
+        }
     }
 
     /// Result of the solver, with the error that caused it.
@@ -790,8 +819,21 @@ impl StoredLosses for Losses {
     }
 }
 
+impl StoredLosses for Losses2 {
+    const LEN: usize = LOSSES2;
+
+    fn write(&self, out: &mut [f64]) {
+        out.copy_from_slice(&self.to_array());
+    }
+
+    fn from_slice(values: &[f64]) -> Self {
+        Self::from_array(std::array::from_fn(|i| values[i]))
+    }
+}
+
 impl Equation for Pbe1 {
     type Grid = Grid1;
+    type Matrix = DenseMatrix;
 
     fn grid(&self) -> &Grid1 {
         self.grid()
@@ -801,8 +843,29 @@ impl Equation for Pbe1 {
         self.evaluate(t, u, y, dudt)
     }
 
-    fn add_jacobian(&mut self, t: f64, u: &[f64], y: &[f64], out: &mut Jacobian) -> Result<()> {
-        self.add_jacobian(t, u, y, out)
+    fn matrix(&mut self, _t: f64, u: &[f64], _y: &[f64], ny: usize) -> Result<DenseMatrix> {
+        let size = u.len() + ny + Losses::LEN;
+        Ok(DenseMatrix {
+            size,
+            values: vec![0.0; size * size],
+        })
+    }
+
+    fn add_jacobian(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        ny: usize,
+        out: &mut DenseMatrix,
+    ) -> Result<()> {
+        let losses = Some(u.len() + ny);
+        self.add_jacobian(
+            t,
+            u,
+            y,
+            &mut Jacobian::new(&mut out.values, out.size, losses),
+        )
     }
 
     /// The density for which the smallest of the moments of order 0 to 3 of the cell is the total one.
@@ -824,6 +887,136 @@ impl Equation for Pbe1 {
                 densities.filter(|u| *u > 0.0).fold(f64::INFINITY, f64::min)
             })
             .collect()
+    }
+}
+
+impl Equation for Pbe2 {
+    type Grid = Grid2;
+    type Matrix = SparseMatrix;
+
+    fn grid(&self) -> &Grid2 {
+        self.grid()
+    }
+
+    fn evaluate(&mut self, t: f64, u: &[f64], y: &[f64], dudt: &mut [f64]) -> Result<Losses2> {
+        self.evaluate(t, u, y, dudt)
+    }
+
+    fn matrix(&mut self, t: f64, u: &[f64], y: &[f64], ny: usize) -> Result<SparseMatrix> {
+        let n = u.len();
+        let size = n + ny + LOSSES2;
+        let mut pattern = Pattern::new(size)?;
+        self.positions(t, u, y, |i, j| {
+            pattern.insert(if i < n { i } else { i + ny }, j);
+        })?;
+        // The derivatives of the environment and with respect to it can have any value
+        for k in n..n + ny {
+            (0..size).for_each(|i| pattern.insert(i, k));
+            (0..n + ny).for_each(|j| pattern.insert(k, j));
+        }
+        pattern.matrix()
+    }
+
+    fn add_jacobian(
+        &mut self,
+        t: f64,
+        u: &[f64],
+        y: &[f64],
+        ny: usize,
+        out: &mut SparseMatrix,
+    ) -> Result<()> {
+        let n = u.len();
+        self.add_jacobian(t, u, y, Derivatives::Approximate, |i, j, value| {
+            out.add(if i < n { i } else { i + ny }, j, value);
+        })
+    }
+
+    /// The density for which the smallest of the moments of order 0 to 3 of both coordinates is the total one.
+    ///
+    /// Mixed moments are not needed, because those of each coordinate limit them (inequality of Hoelder). They
+    /// would be wrong if almost all particles are pure: a trace of mixed ones would define the tolerance. For
+    /// the same reason, a moment is ignored if the particles that have it are less than the rounding error of
+    /// the total number.
+    fn typical(&self, u: &[f64]) -> Vec<f64> {
+        let grid = self.grid();
+        let [x1, x2] = grid.pivots();
+        // For all cells, in the same order as `u`
+        let cells = || {
+            let pivots = x1.iter().flat_map(|x1| x2.iter().map(move |x2| [*x1, *x2]));
+            grid.areas().iter().zip(pivots)
+        };
+        let numbers: Vec<f64> = (u.iter().zip(grid.areas()))
+            .map(|(u, area)| u.abs() * area)
+            .collect();
+        let number: f64 = numbers.iter().sum();
+        let mut typical = vec![f64::INFINITY; u.len()];
+        for (axis, order) in [(0, 0), (0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3)] {
+            let power = |x: [f64; 2]| x[axis].abs().powi(order);
+            let (mut total, mut contributing) = (0.0, 0.0);
+            for (number, (_, x)) in numbers.iter().zip(cells()) {
+                total += number * power(x);
+                if power(x) > 0.0 {
+                    contributing += number;
+                }
+            }
+            if contributing <= f64::EPSILON * number {
+                continue;
+            }
+            for (typical, (area, x)) in typical.iter_mut().zip(cells()) {
+                // Infinite for a pivot at 0
+                *typical = typical.min(total / (area * power(x)));
+            }
+        }
+        typical
+    }
+}
+
+impl Pbe2 {
+    /// Integrate the equation in time.
+    ///
+    /// The default method, [`Method::Bdf`], uses the
+    /// [approximate Jacobian](Self::approximate_jacobian), and is suitable for all problems. With aggregation,
+    /// it conserves both moments within the tolerance, and [`Method::Tsit45`] to rounding. For aggregation alone,
+    /// both methods need about the same time; for growth on grids with equal cells, [`Method::Tsit45`] is faster.
+    ///
+    /// Growth with order 5 on a grid with very small cells needs many steps, as for one coordinate. A lower
+    /// [order](crate::terms::Growth2::order) can be much faster.
+    ///
+    /// # Errors
+    ///
+    /// If the problem or the options are not valid, if a term cannot be computed, for example because a
+    /// function of the user fails, if there is not enough memory, or if the solver cannot continue
+    /// ([`Error::Integration`]).
+    ///
+    /// # Examples
+    ///
+    /// Breakage of particles with two components, where the fragments have the same composition:
+    ///
+    /// ```
+    /// use pbelib::terms::{Breakage2, Daughters, Daughters2};
+    /// use pbelib::{Grid1, Grid2, Options, Pbe2, Problem};
+    ///
+    /// let axis = Grid1::logarithmic(1e-3, 20.0, 20)?;
+    /// let grid = Grid2::new(axis.clone(), axis);
+    /// let u0 = grid.cell_averages(|x1, x2| (-x1 - x2).exp())?;
+    /// let mass = grid.moment(&u0, [1.0, 0.0])?;
+    /// let mut pbe = Pbe2::builder(grid)
+    ///     .breakage(Breakage2::new(
+    ///         |x1, x2, _t, _y| x1 + x2,
+    ///         Daughters2::same_composition(Daughters::uniform()),
+    ///     ))
+    ///     .build()?;
+    ///
+    /// let solution = pbe.solve(&Problem::new((0.0, 1.0), u0), &Options::default())?;
+    /// // Some fragments are smaller than the grid
+    /// let last = solution.len() - 1;
+    /// let lost = solution.losses()[last].moments[0];
+    /// let total = solution.moments([1.0, 0.0])?[last] + lost;
+    /// assert!(lost > 0.0 && (total / mass - 1.0).abs() < 1e-12);
+    /// # Ok::<(), pbelib::Error>(())
+    /// ```
+    pub fn solve(&mut self, problem: &Problem, options: &Options) -> Result<Solution<Grid2>> {
+        solve(self, problem, options)
     }
 }
 
@@ -865,7 +1058,12 @@ pub(crate) fn solve<E: Equation>(
     equation: &mut E,
     problem: &Problem,
     options: &Options,
-) -> Result<Solution<E::Grid>> {
+) -> Result<Solution<E::Grid>>
+where
+    <MatrixOf<E> as MatrixCommon>::V: DefaultDenseMatrix,
+    for<'b> &'b <MatrixOf<E> as MatrixCommon>::V: VectorRef<<MatrixOf<E> as MatrixCommon>::V>,
+    for<'b> &'b MatrixOf<E>: MatrixRef<MatrixOf<E>>,
+{
     options.check(problem.y0.len())?;
     let grid = equation.grid().clone();
     let mut system = System::new(equation, problem)?;
@@ -874,43 +1072,27 @@ pub(crate) fn solve<E: Equation>(
         *typical = options.atol_u.unwrap_or(1.0) / (DEFAULT_ATOL * options.rtol);
     }
     let state = system.initial_state();
+    let sparsity = match options.method {
+        Method::Bdf => system.prepare_jacobian()?.sparsity(),
+        Method::Tsit45 => Ok(None),
+    };
     let guard = Guard {
         system: RefCell::new(system),
         error: RefCell::new(None),
         time: Cell::new(0.0),
     };
 
-    let equations = OdeBuilder::<NalgebraMat<f64>>::new()
+    let equations = OdeBuilder::<MatrixOf<E>>::new()
         .rtol(options.rtol)
         .atol(atol)
-        .rhs_implicit(
-            |x: &[f64], _: &[f64], s, out: &mut [f64]| {
-                guard.call(out, |system, out| system.rhs(s, x, out));
-            },
-            |x: &[f64], _: &[f64], s, v: &[f64], out: &mut [f64]| {
-                guard.call(out, |system, out| system.jacobian_product(s, x, v, out));
-            },
-        )
-        .init(
-            |_: &[f64], _, out: &mut [f64]| out.copy_from_slice(&state),
-            state.len(),
-        )
-        .root(
-            |x: &[f64], _: &[f64], s, out: &mut [f64]| {
-                guard.call(out, |system, out| {
-                    out[0] = system.stop(s, x)?;
-                    Ok(())
-                });
-            },
-            1,
-        )
-        .build();
+        .build_from_eqn(Equations::new(&guard, &state, guard.check(sparsity)?));
     let mut equations = guard.check(equations)?;
     // `integrate` counts the steps
     equations.ode_options.max_number_timesteps = usize::MAX;
     // The default is absolute, and too large for the first steps of a long integration. Its purpose is
     // that every step advances the time, which is checked by `integrate`
     equations.ode_options.min_timestep = f64::MIN_POSITIVE;
+    let ncells = grid.ncells();
     let solution = Solution {
         grid,
         times: Vec::new(),
@@ -922,7 +1104,10 @@ pub(crate) fn solve<E: Equation>(
     };
     match options.method {
         Method::Bdf => {
-            let solver = guard.check(equations.bdf::<NalgebraLU<f64>>())?;
+            let initial = guard.check(equations.bdf_state::<SolverOf<E>>())?;
+            let linear_solver = E::Matrix::linear_solver(state.len() - ncells);
+            let solver: Bdf<Equations<E>, SolverOf<E>> =
+                guard.check(Bdf::new(&equations, initial, linear_solver))?;
             integrate(solver, &guard, solution, problem, options, &state)
         }
         Method::Tsit45 => {
@@ -931,6 +1116,9 @@ pub(crate) fn solve<E: Equation>(
         }
     }
 }
+
+/// Linear solver for an equation.
+type SolverOf<E> = <<E as Equation>::Matrix as StateMatrix>::LinearSolver;
 
 fn integrate<'a, E, Q, S>(
     mut solver: S,
@@ -942,7 +1130,7 @@ fn integrate<'a, E, Q, S>(
 ) -> Result<Solution<E::Grid>>
 where
     E: Equation,
-    Q: OdeEquations<T = f64, V = NalgebraVec<f64>> + 'a,
+    Q: OdeEquations<T = f64, V: DefaultDenseMatrix> + 'a,
     S: OdeSolverMethod<'a, Q>,
 {
     let (start, end) = problem.tspan;
@@ -978,7 +1166,7 @@ where
         let time = guard.system.borrow().time(reached);
         let store = |solution: &mut Solution<E::Grid>, t: f64, s: f64| -> Result<()> {
             let state = guard.check(solver.interpolate(s))?;
-            push(solution, t, state.batch_as_slice(0), &problem.y0);
+            push(solution, t, &state.clone_as_vec(), &problem.y0);
             Ok(())
         };
         while let Some(t) = times.next_if(|t| completed || *t <= time) {
@@ -1030,6 +1218,10 @@ mod tests {
         let len = state.len();
         assert_eq!(len, n + 2 + 3);
         let s = 0.3;
+        let mut matrix = system.pbe.matrix(1.0, &state[..n], &[], 2).unwrap();
+        system.add_jacobian(s, &state, &mut matrix).unwrap();
+        // For the time of the solver, which is 3 times shorter
+        let jacobian = matrix.values;
         for j in 0..len {
             let step = 1e-5;
             let mut shifted = |sign: f64| {
@@ -1040,12 +1232,7 @@ mod tests {
                 rates
             };
             let (after, before) = (shifted(1.0), shifted(-1.0));
-            let mut unit = vec![0.0; len];
-            unit[j] = 1.0;
-            let mut column = vec![0.0; len];
-            system
-                .jacobian_product(s, &state, &unit, &mut column)
-                .unwrap();
+            let column: Vec<f64> = jacobian[j..].iter().step_by(len).map(|v| 3.0 * v).collect();
             for i in 0..len {
                 let expected = (after[i] - before[i]) / (2.0 * step);
                 assert!(
@@ -1055,6 +1242,68 @@ mod tests {
                 );
             }
         }
-        assert_eq!(system.statistics.jacobian_evaluations, 1);
+    }
+
+    /// The same with two coordinates, where the derivatives of the cells are checked elsewhere. The structure
+    /// is that of the initial time, when breakage has not begun.
+    #[test]
+    fn jacobian_with_two_coordinates() {
+        use crate::terms::{Breakage2, Daughters2, Flow2, Growth2};
+        let axis = |n| Grid1::logarithmic(0.5, 5.0, n).unwrap();
+        let grid = Grid2::new(axis(4), axis(3));
+        let n = grid.ncells();
+        let fragments = Daughters2::new(|_, _, x1, x2, _, _| 2.0 / (x1 * x2));
+        let growth = Growth2::new(
+            |x1, _, _, y| y[1] * (2.0 - x1),
+            |x1, x2, _, y| y[0] * (x2 - x1),
+        );
+        let mut pbe = Pbe2::builder(grid)
+            .breakage(Breakage2::new(
+                |x1, x2, t, y| x1 * x2 * y[0] * (t - 1.0),
+                fragments,
+            ))
+            .growth(growth.nucleation(|_, y| y[0]))
+            .flow(Flow2::new(|_, y| FlowState::new(y[1], 1.0, 0.5)))
+            .build()
+            .unwrap();
+        let u0: Vec<f64> = (0..n).map(|i| 1.0 + (i as f64).sin().abs()).collect();
+        let problem = Problem::new((1.0, 4.0), u0)
+            .y0([2.0, 3.0])
+            .dydt(|t, u, y, dydt| {
+                dydt[0] = t * u[1] * y[0];
+                dydt[1] = u.iter().sum::<f64>() * y[1] * y[0];
+            });
+        let mut system = System::new(&mut pbe, &problem).unwrap();
+        let state = system.initial_state();
+        let len = state.len();
+        assert_eq!(len, n + 2 + 6);
+        system.prepare_jacobian().unwrap();
+        let mut matrix = system.jacobian.take().unwrap();
+        let s = 0.3;
+        system.add_jacobian(s, &state, &mut matrix).unwrap();
+        for j in 0..len {
+            let step = 1e-5;
+            let mut shifted = |sign: f64| {
+                let mut state = state.clone();
+                state[j] += sign * step;
+                let mut rates = vec![0.0; len];
+                system.rhs(s, &state, &mut rates).unwrap();
+                rates
+            };
+            let (after, before) = (shifted(1.0), shifted(-1.0));
+            let mut column = vec![0.0; len];
+            for k in matrix.starts()[j]..matrix.starts()[j + 1] {
+                // For the time of the solver, which is 3 times shorter
+                column[matrix.rows()[k]] = 3.0 * matrix.values()[k];
+            }
+            for i in 0..len {
+                let expected = (after[i] - before[i]) / (2.0 * step);
+                assert!(
+                    (column[i] - expected).abs() < 1e-4 * (1.0 + expected.abs()),
+                    "{i}, {j}: {} != {expected}",
+                    column[i]
+                );
+            }
+        }
     }
 }

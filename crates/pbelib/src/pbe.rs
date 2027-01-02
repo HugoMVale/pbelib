@@ -169,7 +169,8 @@ impl Pbe1 {
         let n = self.grid.ncells();
         check_len("u", u, n)?;
         check_len("out", out, n * n)?;
-        self.add_jacobian(t, u, y, &mut Jacobian::zeros(out, n, None))
+        out.fill(0.0);
+        self.add_jacobian(t, u, y, &mut Jacobian::new(out, n, None))
     }
 
     /// Add the derivatives of the right-hand side, and of the losses if they are needed.
@@ -196,7 +197,7 @@ impl Pbe1 {
     }
 }
 
-fn add(sum: &mut [f64], values: &[f64], factor: f64) {
+pub(crate) fn add(sum: &mut [f64], values: &[f64], factor: f64) {
     for (sum, value) in sum.iter_mut().zip(values) {
         *sum += factor * value;
     }
@@ -255,21 +256,11 @@ impl Pbe1Builder {
     /// If a term is not valid for the grid, if aggregation and breakage do not conserve the same moment,
     /// or if there is more than one flow.
     pub fn build(self) -> Result<Pbe1> {
-        let mut moments = (self.aggregation.iter().map(Aggregation::conserved_moment))
-            .chain(self.breakage.iter().map(Breakage::conserved_moment));
-        if let Some(first) = moments.next() {
-            #[allow(clippy::float_cmp)] // They are given by the user, not computed
-            if let Some(other) = moments.find(|&moment| moment != first) {
-                return Err(Error::invalid(
-                    "moment",
-                    format!(
-                        "all aggregation and breakage terms must conserve the same moment, not \
-                         {first} and {other}"
-                    ),
-                ));
-            }
-        }
-        drop(moments);
+        check_moments(
+            "moment",
+            (self.aggregation.iter().map(Aggregation::conserved_moment))
+                .chain(self.breakage.iter().map(Breakage::conserved_moment)),
+        )?;
         if self.flow.len() > 1 {
             return Err(Error::invalid("flow", "there can be only one flow term"));
         }
@@ -286,6 +277,26 @@ impl Pbe1Builder {
     }
 }
 
-fn collect<A, B>(terms: Vec<A>, prepare: impl Fn(A) -> Result<B>) -> Result<Vec<B>> {
+/// Check that all aggregation and breakage terms conserve the same moments.
+pub(crate) fn check_moments<T: PartialEq + std::fmt::Debug>(
+    name: &'static str,
+    mut moments: impl Iterator<Item = T>,
+) -> Result<()> {
+    // They are given by the user, not computed, so they can be compared
+    if let Some(first) = moments.next()
+        && let Some(other) = moments.find(|moment| *moment != first)
+    {
+        return Err(Error::invalid(
+            name,
+            format!(
+                "all aggregation and breakage terms must conserve the same {name}, not {first:?} and \
+                 {other:?}"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn collect<A, B>(terms: Vec<A>, prepare: impl Fn(A) -> Result<B>) -> Result<Vec<B>> {
     terms.into_iter().map(prepare).collect()
 }
