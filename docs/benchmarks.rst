@@ -95,6 +95,7 @@ uses `Pbe2.approximate_jacobian`.
    :file: ../benchmarks/solvers_2d.csv
    :header-rows: 1
 
-- Aggregation needs most of the time. It is proportional to the square of the total number of cells, so twice as many cells for each
-  coordinate need about 16 times more time. Start with a coarse grid.
+- Aggregation needs most of the time. The number of pairs of cells is proportional to the square of the total number of cells. With
+  twice as many cells for each coordinate, there are 16 times more pairs, and a call takes about 11 times longer in these
+  measurements. Start with a coarse grid.
 - For aggregation, the explicit method is faster here; for breakage the implicit one.

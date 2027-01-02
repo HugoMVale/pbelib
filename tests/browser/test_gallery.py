@@ -73,7 +73,7 @@ def curve(page: Page) -> str:
 
 
 def test_all_cases_are_tested():
-    """Each case has a page."""
+    """All pages with an interactive figure are found."""
     assert len(CASES) == 6
 
 

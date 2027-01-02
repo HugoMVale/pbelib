@@ -39,20 +39,31 @@ impl Random {
 
 /// Integrate `du/dt = f(u)` from 0 to `tend` with the classical Runge-Kutta method.
 pub fn integrate(
-    mut u: Vec<f64>,
+    u: Vec<f64>,
     tend: f64,
     nsteps: usize,
     mut f: impl FnMut(&[f64]) -> Vec<f64>,
+) -> Vec<f64> {
+    integrate_in_time(u, tend, nsteps, |_, u| f(u))
+}
+
+/// The same for `du/dt = f(t, u)`.
+pub fn integrate_in_time(
+    mut u: Vec<f64>,
+    tend: f64,
+    nsteps: usize,
+    mut f: impl FnMut(f64, &[f64]) -> Vec<f64>,
 ) -> Vec<f64> {
     let h = tend / nsteps as f64;
     let shifted = |u: &[f64], k: &[f64], h: f64| -> Vec<f64> {
         u.iter().zip(k).map(|(u, k)| u + h * k).collect()
     };
-    for _ in 0..nsteps {
-        let k1 = f(&u);
-        let k2 = f(&shifted(&u, &k1, h / 2.0));
-        let k3 = f(&shifted(&u, &k2, h / 2.0));
-        let k4 = f(&shifted(&u, &k3, h));
+    for step in 0..nsteps {
+        let t = step as f64 * h;
+        let k1 = f(t, &u);
+        let k2 = f(t + h / 2.0, &shifted(&u, &k1, h / 2.0));
+        let k3 = f(t + h / 2.0, &shifted(&u, &k2, h / 2.0));
+        let k4 = f(t + h, &shifted(&u, &k3, h));
         for (i, u) in u.iter_mut().enumerate() {
             *u += h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
         }
@@ -67,6 +78,16 @@ pub fn assert_close(actual: f64, expected: f64, rtol: f64) {
         "{actual} != {expected} (relative difference {:.1e})",
         actual / expected - 1.0
     );
+}
+
+/// The tolerance is relative to the largest expected value.
+#[track_caller]
+pub fn assert_all_close(actual: &[f64], expected: &[f64], rtol: f64) {
+    assert_eq!(actual.len(), expected.len());
+    let largest = expected.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    for (i, (a, e)) in actual.iter().zip(expected).enumerate() {
+        assert!((a - e).abs() <= rtol * largest, "{i}: {a} != {e}");
+    }
 }
 
 /// Solve `a x = b` by Gaussian elimination with partial pivoting; `a` is stored by rows.

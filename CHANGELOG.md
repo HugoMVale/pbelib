@@ -30,6 +30,7 @@ Breaking change in Python:
 
 Other changes:
 
+- Python: `Pbe1` has a clear error if its grid is not a `Grid1`.
 - Rust: the feature `solver` has the new direct dependencies `faer` and `diffsol-la`. Without it, there are still no dependencies.
 
 ## 0.1.0

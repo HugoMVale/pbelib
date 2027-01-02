@@ -297,10 +297,15 @@ def test_interrupt():
     The signal comes from another thread, which can only run if `solve` allows it.
     """
     timer = threading.Timer(0.3, signal.raise_signal, [signal.SIGINT])
-    timer.start()
-    start = time.perf_counter()
-    with pytest.raises(KeyboardInterrupt):
-        slow_problem().solve(
-            (0, 1e7), np.zeros(100), t_eval=[1e7], method="tsit45", max_steps=10**9
-        )
-    assert time.perf_counter() - start < 10
+    # Processes that a shell starts in the background ignore the signal
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        timer.start()
+        start = time.perf_counter()
+        with pytest.raises(KeyboardInterrupt):
+            slow_problem().solve(
+                (0, 1e7), np.zeros(100), t_eval=[1e7], method="tsit45", max_steps=10**9
+            )
+        assert time.perf_counter() - start < 10
+    finally:
+        signal.signal(signal.SIGINT, previous)
