@@ -53,7 +53,7 @@ impl Source {
     ///
     /// If the rate is [`Invariant`](crate::function::Invariant) and not valid.
     pub fn on(self, grid: &Grid1) -> Result<SourceTerm> {
-        Ok(SourceTerm(Averages::new("source rate", self.0, grid)?))
+        Ok(SourceTerm(Averages::on_line("source rate", self.0, grid)?))
     }
 }
 

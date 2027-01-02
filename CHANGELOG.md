@@ -3,9 +3,11 @@
 ## Unreleased
 
 - Rust: `Grid2`, a grid for two internal coordinates, and `Aggregation2`, aggregation by the method of
-  [Vale and McKenna (2005)](https://doi.org/10.1021/ie050179s). The equation follows.
+  [Vale and McKenna (2005)](https://doi.org/10.1021/ie050179s).
 - Rust: `Breakage2`, breakage with fragments of the same composition, given fragments, or any density.
 - Rust: `Growth2`, growth in both coordinates with WENO reconstruction, and nucleation.
+- Rust: `Pbe2`, the equation with two internal coordinates: `rhs`, `losses`, a sparse `jacobian`, and `solve`. Sources and
+  flows are `Source2` and `Flow2`.
 - Rust: kernels for two coordinates, `kernels::total` and `kernels::sticking`.
 - Rust, breaking: one trait `Function<N>` replaces `RateFunction` (`N = 1`) and `PairFunction` (`N = 2`). The values of
   the internal coordinate are given to `evaluate` as an array of slices.

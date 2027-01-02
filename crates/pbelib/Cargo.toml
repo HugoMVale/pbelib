@@ -17,10 +17,13 @@ exclude = ["tests/"]
 [features]
 default = ["solver"]
 # Standalone mode: integration in time
-solver = ["dep:diffsol"]
+solver = ["dep:diffsol", "dep:diffsol-la", "dep:faer"]
 
 [dependencies]
-diffsol = { version = "0.20", default-features = false, features = ["nalgebra"], optional = true }
+diffsol = { version = "0.20", default-features = false, features = ["faer", "nalgebra"], optional = true }
+# Both are dependencies of diffsol, for the linear solver with two coordinates
+diffsol-la = { version = "0.3", default-features = false, optional = true }
+faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"], optional = true }
 
 [package.metadata.docs.rs]
 all-features = true

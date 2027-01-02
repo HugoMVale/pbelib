@@ -39,8 +39,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M14 Foundations for two coordinates | M13 | done |
 | M15 Aggregation in 2D | M14 | done |
 | M16 Breakage in 2D | M15 | done |
-| M17 Growth in 2D | M14 | in review |
-| M18 Equation in 2D | M15, M16, M17 | |
+| M17 Growth in 2D | M14 | done |
+| M18 Equation in 2D | M15, M16, M17 | in review |
 | M19 Python for 2D | M18 | |
 | M20 Documentation for 2D | M19 | |
 | M21 Release 0.2.0 | M20 | |
@@ -276,16 +276,42 @@ Files: `terms/growth.rs` (shared fluxes of a line); new `terms/growth2.rs`, `tes
 
 ## M18 Equation in 2D
 
-Files: `solve.rs`; new `pbe2.rs`, `terms/source2.rs`, `terms/flow2.rs`, `tests/pbe2.rs`, `tests/solve2.rs`. If it is too large:
+Files: `solve.rs`; new `solve/`, `sparse.rs`, `pbe2.rs`, `terms/source2.rs`, `terms/flow2.rs`, `tests/pbe2.rs`, `tests/solve2.rs`. If it is too large:
 M18a without `solve`, M18b with `solve`.
 
-- [ ] `Source2` and `Flow2`
-- [ ] `Pbe2`: `rhs`, `losses`, sparse `jacobian`
-- [ ] `solve`: operator with its own sparsity, sparse LU, Schur complement for the environment and the losses
-- [ ] Tests of the solver with strong coupling to the environment, and with the Brownian kernel (Newton's method with the
+- [x] `Source2` and `Flow2`
+- [x] `Pbe2`: `rhs`, `losses`, sparse `jacobian`
+- [x] `solve`: operator with its own sparsity, sparse LU, Schur complement for the environment and the losses
+- [x] Tests of the solver with strong coupling to the environment, and with the Brownian kernel (Newton's method with the
   approximate Jacobian)
 
 **Done when** the exact solutions are reproduced with both modes.
+
+**Notes**
+
+- Times of `solve`, for `rtol = 1e-6`, one thread, and exponential initial distributions. The grid is logarithmic, except where it says
+  *equal cells*.
+
+  | Case | BDF, 40x40 | Tsit45, 40x40 | BDF, 80x80 | Tsit45, 80x80 |
+  |:--|--:|--:|--:|--:|
+  | Aggregation (98%), constant kernel | 2.9 s | 3.2 s | | |
+  | Aggregation (98%), Brownian kernel | 2.9 s | 3.5 s | | |
+  | Breakage, same composition | 0.17 s | | 1.5 s | |
+  | Breakage, invariant density | 3.7 s | too stiff | | |
+  | Aggregation and breakage | 1.9 s | | | |
+  | Growth and nucleation, equal cells | 0.65 s | 0.12 s | 4.5 s | 0.49 s |
+  | Growth of order 1, and nucleation | 0.31 s | | | |
+  | Growth of order 3, and nucleation | 7.0 s | | | |
+  | Growth of order 5, and nucleation | more than 20 s | too stiff | | |
+
+- M20: growth on logarithmic grids with very small cells needs many steps, because of the limiter. 1D has the same problem (4000 steps for 80
+  cells). The guides should recommend a lower order or cells that are not so small.
+- M20: a density of the fragments that does not depend on time should be `invariant`, because it is computed again for each time otherwise
+  (0.23 s for 40x40 cells).
+- M19: `SparseMatrix` has the three arrays of `csc_array`. `Solution<Grid2>::moments` has two orders, and the names of `Losses2` are
+  `moments`, `lower` and `upper`, with two values each.
+- The results of `solve` in 1D are the same in every bit. 1D also uses our own operator now, so the Jacobian is no longer given by
+  products with unit vectors.
 
 ## M19 Python for 2D
 
@@ -369,3 +395,6 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 | 2027-01-02 | 2D: BDF with the sparse LU of `faer`, a Jacobian without the birth by aggregation, and a Schur complement for the environment and the losses. Prototype: dense matrices need 8 s per factorization for 40x40 cells |
 | 2027-01-02 | Breakage in 2D: the fragments of a particle below the first pivots are taken together, not one by one, because single ones could become much larger than the original particle |
 | 2027-01-02 | Growth in 2D: no correction for the variation along the edges, because the measurements of M17 do not justify it |
+| 2027-01-02 | 2D: the exact Jacobian and the approximate one are two functions, `jacobian` and `approximate_jacobian`. The exact one is full with aggregation |
+| 2027-01-02 | 2D: our own linear solver calls `faer` directly, which becomes a dependency of the feature `solver`, because the one of `diffsol` panics for matrices that cannot be factorized |
+| 2027-01-02 | 2D: with BDF, aggregation conserves both amounts within the tolerance, not to rounding, because its Jacobian is approximate |

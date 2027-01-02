@@ -11,6 +11,7 @@ use crate::quadrature::GaussLegendre;
 mod sealed {
     pub trait Sealed {}
     impl Sealed for super::Grid1 {}
+    impl Sealed for crate::grid2::Grid2 {}
 }
 
 /// Grid for any number of internal coordinates. Only the grids of this library implement it.
@@ -26,6 +27,15 @@ pub trait Grid: Clone + fmt::Debug + PartialEq + sealed::Sealed {
 #[cfg(feature = "solver")]
 impl Grid for Grid1 {
     type Losses = crate::terms::Losses;
+
+    fn ncells(&self) -> usize {
+        self.ncells()
+    }
+}
+
+#[cfg(feature = "solver")]
+impl Grid for crate::grid2::Grid2 {
+    type Losses = crate::terms::Losses2;
 
     fn ncells(&self) -> usize {
         self.ncells()

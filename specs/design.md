@@ -179,7 +179,9 @@ It is the same for aggregation and breakage.
   evaluation, without splitting, so `rhs` is exact in time. The rate is averaged over each edge. The order is 5 if `g1`
   depends only on `x1` and `g2` only on `x2`, and otherwise 2 on fine grids (measured in M17). A correction for the variation of the
   rate and the density along an edge restores order 5, but it is not used: for 40 cells per axis it reduces the errors by 0 to
-  40%, and it needs a limiter and more elements in the Jacobian. Nuclei enter the corner cell.
+  40%, and it needs a limiter and more elements in the Jacobian. Nuclei enter the corner cell. If the widths of adjacent cells differ by a
+  factor of 1.7, and nuclei form a line that is narrower than the cells, order 5 amplifies rounding errors (M18): a symmetric
+  problem loses its symmetry, with any time integration. This does not happen for factors up to 1.57, or with order 3.
 - **Source and flow**: as in 1D, with 5x5 points for the averages.
 
 ### Integration in time
@@ -198,17 +200,27 @@ Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e
   2D, BDF uses the sparse LU of `faer`, which is already a dependency of `diffsol`. 1D keeps the dense one.
 - **Approximate Jacobian in `solve`**: aggregation would fill the matrix, so only its death rate is included, on the diagonal.
   This does not change the solution, only the convergence of Newton's method. With 20x20 cells, the steps were the
-  same as with the exact matrix, within 4%. Faster kernels, such as Brownian with very different sizes, are still to be tested.
+  same as with the exact matrix, within 4%. The Brownian kernel with sizes from 1e-4 to 1e3 converges as well as the constant one (M18).
+  However, both amounts are then conserved only within the tolerance (relative error 1e-9 to 1e-8 for `rtol = 1e-6`), and not to
+  rounding as with Tsit45. Breakage and growth are exact, so they still conserve to rounding.
+- **Growth** keeps its exact derivatives. Those of first order would make the matrix smaller, but the limiter then needs 10 times more steps.
 - **Environment and losses**: they give dense rows and columns. A single one made growth 20 times slower for 40x40 cells, and both
   growth and breakage impossible for 80x80. Only the block of `u` is factorized, and the others are solved with its Schur
-  complement; then the times are close to those of the table. This was tested for the cost, with coupling values of 0. It needs a linear solver of our own
-  for the trait of `diffsol-la`.
-- **Structure of the matrix**: our own operator gives it to `diffsol`. The default of `diffsol` needs several dense matrices to find it.
-- **Default**: BDF, as in 1D. The guides recommend Tsit45 for aggregation alone.
+  complement; then the times are close to those of the table. Tests with strong coupling in both directions have an exact solution.
+- **Linear solver**: our own (`solve/bordered.rs`), for the trait of `diffsol-la`. It calls `faer` directly, because the one of `diffsol`
+  panics if the matrix is singular or not finite, which happens after an error in a function of the user. It always uses the supernodal
+  factorization, which is up to 5 times faster than the automatic choice. `faer` and `diffsol-la` are therefore direct
+  dependencies; their versions must be those of `diffsol`.
+- **Structure of the matrix**: our own operator gives it to `diffsol`, for 1D and 2D. The default of `diffsol` needs several dense matrices to find it.
+  The positions are found by the same code as the values, at the initial time. They do not depend on the values, except for a density of
+  the fragments that changes with time, where all smaller cells are included. A fragment outside of this structure only makes the
+  Jacobian less accurate.
+- **Default**: BDF, as in 1D. For aggregation alone, both methods need about the same time (M18).
 - For many cells, almost all the time is spent in the sum over pairs of cells: 8 ms per evaluation for 40x40, and 140 ms for
   80x80. Several threads are an option, to be decided by Hugo with the benchmarks of M20.
-- **`Pbe2::jacobian`**, for other solvers, is exact and sparse (compressed columns). In Python, it is a `scipy.sparse.csc_array`; SciPy
-  is only needed for this function. An option gives the approximate one of `solve`.
+- **`Pbe2::jacobian`**, for other solvers, is exact and in compressed columns. With aggregation, all elements exist.
+  `approximate_jacobian` is the one of `solve`, and always sparse. In Python, both are a `scipy.sparse.csc_array`; SciPy is only needed for
+  these functions.
 
 ### Verification
 
