@@ -43,8 +43,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M18 Equation in 2D | M15, M16, M17 | done |
 | M19 Python for 2D | M18 | done |
 | M20 Documentation for 2D | M19 | done |
-| M20b Threads for aggregation in 2D | M20 | in review |
-| M21 Release 0.2.0 | M20b | |
+| M20b Threads for aggregation in 2D | M20 | done |
+| M21 Release 0.2.0 | M20b | in review |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -378,11 +378,17 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 
 ## M21 Release 0.2.0
 
-- [ ] Review of all code for two coordinates
-- [ ] Changelog with all breaking changes; version
+- [x] Review of all code for two coordinates
+- [x] Changelog with all breaking changes; version
 - [ ] Hugo: workflow *Release*, see [RELEASE.md](RELEASE.md)
 
 **Done when** Hugo approves, and the version is published.
+
+**Notes**
+
+- The results in 1D (`rhs`, `jacobian`, `losses` and `solve` with all terms) are the same in every bit as those of the package 0.1.0 from PyPI.
+- About 49,000 random problems in 2D, with random grids, pivots at 0, moments and rules: both amounts or the number of particles are
+  conserved to rounding including losses, exchanging the coordinates gives the same result, and the Jacobian is that of finite differences.
 
 ## Decision log
 

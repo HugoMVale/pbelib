@@ -48,4 +48,4 @@ Features
    .. code-block:: toml
 
       [dependencies]
-      pbelib = { version = "0.1", default-features = false }
+      pbelib = { version = "0.2", default-features = false }
