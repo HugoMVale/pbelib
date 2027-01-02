@@ -12,8 +12,14 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
-use functions::{Call, Daughters, Environment, FlowRates, PairSpec, RateSpec, Stop};
-use pbelib::terms::{Aggregation, Breakage, Flow, Growth, OutOfDomain, Source};
+use functions::{
+    Call, Daughters, Daughters2, Environment, FlowRates, PairSpec, PairSpec2, RateSpec, Stop,
+};
+use pbelib::Axis;
+use pbelib::terms::{
+    Aggregation, Breakage, Breakage2, Flow, Flow2, Growth, Growth2, Losses2, OutOfDomain, Source,
+    Source2,
+};
 
 pyo3::create_exception!(
     pbelib,
@@ -211,10 +217,35 @@ impl Pbe1 {
         Ok([losses.moment, losses.lower, losses.upper])
     }
 
-    #[allow(clippy::too_many_arguments)] // They are keyword arguments of the Python function
     fn solve<'py>(
         &mut self,
         py: Python<'py>,
+        arguments: &SolveArguments,
+    ) -> PyResult<SolutionData<'py>> {
+        let SolveArguments { problem, options } = arguments;
+        let pbe = &mut self.0;
+        // Other threads can run, except while a function of the user is called
+        let solution = py.detach(move || pbe.solve(problem, options));
+        let solution = solution.map_err(solve_error)?;
+        Ok(solution_data(py, &solution, |loss| {
+            [loss.moment, loss.lower, loss.upper]
+        }))
+    }
+}
+
+/// Problem and options for `solve`. They are the same for both equations, and a class of its own keeps the
+/// names of the arguments in the errors of their conversion.
+#[pyclass(frozen)]
+struct SolveArguments {
+    problem: pbelib::Problem,
+    options: pbelib::Options,
+}
+
+#[pymethods]
+impl SolveArguments {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
         tspan: (f64, f64),
         u0: Values,
         y0: Values,
@@ -226,11 +257,18 @@ impl Pbe1 {
         atol_u: Option<f64>,
         atol_y: Option<Values>,
         max_steps: i64,
-    ) -> PyResult<SolutionData<'py>> {
-        let (u0, y0) = (u0.as_slice()?.to_vec(), y0.as_slice()?.to_vec());
-        let times = t_eval
-            .map(|t| t.as_slice().map(<[f64]>::to_vec))
-            .transpose()?;
+    ) -> PyResult<Self> {
+        // The function to stop is called at every step, also without a condition, to detect Ctrl-C
+        let mut problem = pbelib::Problem::new(tspan, u0.as_slice()?)
+            .y0(y0.as_slice()?)
+            .stop_when_function(Stop(stop));
+        if let Some(dydt) = dydt {
+            problem = problem.dydt_from_function(Environment(dydt));
+        }
+        if let Some(times) = t_eval {
+            problem = problem.times(times.as_slice()?);
+        }
+
         let method = if explicit {
             pbelib::Method::Tsit45
         } else {
@@ -246,47 +284,194 @@ impl Pbe1 {
         if let Some(atol) = atol_y {
             options = options.atol_y(atol.as_slice()?);
         }
+        Ok(Self { problem, options })
+    }
+}
 
-        let pbe = &mut self.0;
-        // Other threads can run, except while a function of the user is called
-        let solution = py.detach(move || {
-            // This function is called at every step, also without a condition, to detect Ctrl-C
-            let mut problem = pbelib::Problem::new(tspan, u0)
-                .y0(y0)
-                .stop_when_function(Stop(stop));
-            if let Some(dydt) = dydt {
-                problem = problem.dydt_from_function(Environment(dydt));
-            }
-            if let Some(times) = times {
-                problem = problem.times(times);
-            }
-            pbe.solve(&problem, &options)
-        });
-        let solution = solution.map_err(solve_error)?;
+/// Convert a solution, where `values` gives all values of the losses.
+fn solution_data<'py, G: pbelib::Grid, const N: usize>(
+    py: Python<'py>,
+    solution: &pbelib::Solution<G>,
+    values: impl Fn(&G::Losses) -> [f64; N],
+) -> SolutionData<'py> {
+    let (mut u, mut y) = (Vec::new(), Vec::new());
+    for i in 0..solution.len() {
+        u.extend(solution.u(i));
+        y.extend(solution.y(i));
+    }
+    let losses: Vec<f64> = solution.losses().iter().flat_map(values).collect();
+    let statistics = solution.statistics();
+    (
+        PyArray1::from_slice(py, solution.times()),
+        u.into_pyarray(py),
+        y.into_pyarray(py),
+        losses.into_pyarray(py),
+        solution.stop_reason() == pbelib::StopReason::Condition,
+        [
+            statistics.steps,
+            statistics.rhs_evaluations,
+            statistics.jacobian_evaluations,
+        ],
+    )
+}
 
-        let (mut u, mut y) = (Vec::new(), Vec::new());
-        for i in 0..solution.len() {
-            u.extend(solution.u(i));
-            y.extend(solution.y(i));
+fn axis(second: bool) -> Axis {
+    if second { Axis::X2 } else { Axis::X1 }
+}
+
+/// Grid for two coordinates. All values of the cells are in one vector.
+#[pyclass(frozen)]
+struct Grid2(pbelib::Grid2);
+
+#[pymethods]
+impl Grid2 {
+    #[new]
+    fn new(x1: &Grid1, x2: &Grid1, pivots_at_start: [bool; 2]) -> PyResult<Self> {
+        let grid = pbelib::Grid2::new(x1.0.clone(), x2.0.clone());
+        let grid = grid.pivots_at_start(pivots_at_start);
+        grid.map(Self).map_err(to_python)
+    }
+
+    fn pivots<'py>(&self, py: Python<'py>) -> [Array<'py>; 2] {
+        self.0.pivots().map(|x| PyArray1::from_slice(py, x))
+    }
+
+    fn areas<'py>(&self, py: Python<'py>) -> Array<'py> {
+        PyArray1::from_slice(py, self.0.areas())
+    }
+
+    fn cell_averages<'py>(&self, py: Python<'py>, function: RateSpec) -> PyResult<Array<'py>> {
+        let averages = self.0.cell_averages_from_function(&Call::from(function));
+        Ok(averages.map_err(to_python)?.into_pyarray(py))
+    }
+
+    fn pure_averages<'py>(
+        &self,
+        py: Python<'py>,
+        second: bool,
+        function: RateSpec,
+    ) -> PyResult<Array<'py>> {
+        let function = Call::from(function);
+        let averages = (self.0).pure_averages_from_function(axis(second), &function);
+        Ok(averages.map_err(to_python)?.into_pyarray(py))
+    }
+
+    fn marginal<'py>(&self, py: Python<'py>, u: Values, second: bool) -> PyResult<Array<'py>> {
+        let marginal = self.0.marginal(u.as_slice()?, axis(second));
+        Ok(marginal.map_err(to_python)?.into_pyarray(py))
+    }
+
+    fn moment(&self, u: Values, orders: [f64; 2]) -> PyResult<f64> {
+        self.0.moment(u.as_slice()?, orders).map_err(to_python)
+    }
+}
+
+/// Values, rows, and starts of the columns of a sparse matrix.
+type SparseData<'py> = (
+    Array<'py>,
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<i64>>,
+);
+
+fn losses2(losses: &Losses2) -> [f64; 6] {
+    let ([m1, m2], [l1, l2], [u1, u2]) = (losses.moments, losses.lower, losses.upper);
+    [m1, m2, l1, l2, u1, u2]
+}
+
+#[pyclass]
+struct Pbe2(pbelib::Pbe2);
+
+#[pymethods]
+impl Pbe2 {
+    #[new]
+    fn new(
+        grid: &Grid2,
+        aggregation: Vec<(PairSpec2, [f64; 2], bool)>,
+        breakage: Vec<(RateSpec, Daughters2, [f64; 2], bool)>,
+        growth: Vec<(RateSpec, RateSpec, Option<RateSpec>, i64, bool)>,
+        source: Vec<RateSpec>,
+        flow: Option<(Py<PyAny>, Option<RateSpec>)>,
+    ) -> PyResult<Self> {
+        let mut builder = pbelib::Pbe2::builder(grid.0.clone());
+        for (frequency, moments, keep) in aggregation {
+            let term = frequency.aggregation()?;
+            builder = builder.aggregation(term.moments(moments).out_of_domain(rule(keep)));
         }
-        let losses: Vec<f64> = solution
-            .losses()
-            .iter()
-            .flat_map(|loss| [loss.moment, loss.lower, loss.upper])
-            .collect();
-        let statistics = solution.statistics();
+        for (frequency, daughters, moments, keep) in breakage {
+            let term = Breakage2::from_function(Call::from(frequency), daughters.into());
+            builder = builder.breakage(term.moments(moments).out_of_domain(rule(keep)));
+        }
+        for (rate1, rate2, nucleation, order, keep) in growth {
+            let mut term = Growth2::from_functions(Call::from(rate1), Call::from(rate2))
+                .order(count(order))
+                .out_of_domain(rule(keep));
+            if let Some(nucleation) = nucleation {
+                term = term.nucleation_from_function(Call::from(nucleation));
+            }
+            builder = builder.growth(term);
+        }
+        for rate in source {
+            builder = builder.source(Source2::from_function(Call::from(rate)));
+        }
+        if let Some((rates, inlet)) = flow {
+            let mut term = Flow2::from_function(FlowRates(rates));
+            if let Some(inlet) = inlet {
+                term = term.inlet_from_function(Call::from(inlet));
+            }
+            builder = builder.flow(term);
+        }
+        builder.build().map(Self).map_err(to_python)
+    }
+
+    fn rhs<'py>(&mut self, py: Python<'py>, t: f64, u: Values, y: Values) -> PyResult<Array<'py>> {
+        let mut dudt = vec![0.0; self.0.grid().ncells()];
+        self.0
+            .rhs(t, u.as_slice()?, y.as_slice()?, &mut dudt)
+            .map_err(to_python)?;
+        Ok(dudt.into_pyarray(py))
+    }
+
+    fn jacobian<'py>(
+        &mut self,
+        py: Python<'py>,
+        t: f64,
+        u: Values,
+        y: Values,
+        approximate: bool,
+    ) -> PyResult<SparseData<'py>> {
+        let (u, y) = (u.as_slice()?, y.as_slice()?);
+        let matrix = if approximate {
+            self.0.approximate_jacobian(t, u, y)
+        } else {
+            self.0.jacobian(t, u, y)
+        };
+        let matrix = matrix.map_err(to_python)?;
+        // SciPy only accepts signed integers
+        let indices = |indices: &[usize]| -> PyResult<_> {
+            let indices: Result<Vec<_>, _> = indices.iter().map(|i| i64::try_from(*i)).collect();
+            Ok(indices?.into_pyarray(py))
+        };
         Ok((
-            PyArray1::from_slice(py, solution.times()),
-            u.into_pyarray(py),
-            y.into_pyarray(py),
-            losses.into_pyarray(py),
-            solution.stop_reason() == pbelib::StopReason::Condition,
-            [
-                statistics.steps,
-                statistics.rhs_evaluations,
-                statistics.jacobian_evaluations,
-            ],
+            PyArray1::from_slice(py, matrix.values()),
+            indices(matrix.rows())?,
+            indices(matrix.starts())?,
         ))
+    }
+
+    fn losses(&mut self, t: f64, u: Values, y: Values) -> PyResult<[f64; 6]> {
+        let losses = self.0.losses(t, u.as_slice()?, y.as_slice()?);
+        Ok(losses2(&losses.map_err(to_python)?))
+    }
+
+    fn solve<'py>(
+        &mut self,
+        py: Python<'py>,
+        arguments: &SolveArguments,
+    ) -> PyResult<SolutionData<'py>> {
+        let SolveArguments { problem, options } = arguments;
+        let pbe = &mut self.0;
+        let solution = py.detach(move || pbe.solve(problem, options));
+        Ok(solution_data(py, &solution.map_err(solve_error)?, losses2))
     }
 }
 
@@ -296,7 +481,7 @@ mod _core {
     use pyo3::prelude::*;
 
     #[pymodule_export]
-    use super::{Grid1, IntegrationError, Pbe1};
+    use super::{Grid1, Grid2, IntegrationError, Pbe1, Pbe2, SolveArguments};
 
     #[pymodule_init]
     fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {

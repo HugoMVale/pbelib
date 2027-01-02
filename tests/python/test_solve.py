@@ -220,6 +220,24 @@ def test_errors():
         pbe.solve((0, 1), [0, 0], rtol=-1)
 
 
+def test_names_in_errors():
+    """Arguments with a wrong type are named in the error."""
+    pbe = Pbe1(Grid1.linear(0, 1, 2), source=Source(1))
+    invalid: Any = "a"
+    for name in ("rtol", "atol_u", "max_steps"):
+        options: dict[str, Any] = {name: invalid}
+        with pytest.raises(TypeError, match=name):
+            pbe.solve((0, 1), [0, 0], **options)
+
+
+def test_no_times():
+    """Without times, the solution is empty."""
+    pbe = Pbe1(Grid1.linear(0, 1, 2), source=Source(1))
+    solution = pbe.solve((0, 1), [0, 0], t_eval=[])
+    assert solution.u.shape == (0, 2)
+    assert solution.losses.moment.shape == (0,)
+
+
 @pytest.mark.parametrize("method", METHODS)
 def test_depletion(method):
     """A rate can become slightly negative when the solute is used up."""

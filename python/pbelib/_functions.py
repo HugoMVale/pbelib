@@ -11,7 +11,7 @@ type FloatArray = NDArray[np.float64]
 
 @dataclass(frozen=True)
 class Invariant:
-    """Function that depends only on the internal coordinate, and not on `t` or `y`.
+    """Function that depends only on the internal coordinates, and not on `t` or `y`.
 
     It is evaluated only once, which makes the calculation faster.
 
@@ -19,7 +19,8 @@ class Invariant:
     ----------
     function : callable
         Function ``f(x)``, or ``f(x, xp)`` for the aggregation frequency and the
-        distribution of fragments. The arguments are arrays with the same shape. It must
+        distribution of fragments. With two internal coordinates, ``f(x1, x2)`` or
+        ``f(x1, x2, xp1, xp2)``. The arguments are arrays with the same shape. It must
         return an array with that shape, or a number.
 
     Examples
@@ -36,6 +37,17 @@ type RateFunction = (
 )
 type PairFunction = (
     float | Invariant | Callable[[FloatArray, FloatArray, float, FloatArray], ArrayLike]
+)
+# The same for two internal coordinates
+type RateFunction2 = (
+    float | Invariant | Callable[[FloatArray, FloatArray, float, FloatArray], ArrayLike]
+)
+type PairFunction2 = (
+    float
+    | Invariant
+    | Callable[
+        [FloatArray, FloatArray, FloatArray, FloatArray, float, FloatArray], ArrayLike
+    ]
 )
 type ScalarFunction = float | Callable[[float, FloatArray], float]
 
@@ -59,6 +71,32 @@ def vector(name: str, values: ArrayLike) -> FloatArray:
     if array.ndim != 1:
         raise ValueError(f"`{name}` must have one dimension, not {array.ndim}")
     return np.ascontiguousarray(array)
+
+
+def state(name: str, u: ArrayLike, shape: tuple[int, int]) -> FloatArray:
+    """Convert values of the cells of a grid with two coordinates to a vector.
+
+    Parameters
+    ----------
+    name : str
+        Name for the error message.
+    u : array_like
+        Values with the shape of the grid, or as a vector.
+    shape : tuple of int
+        Shape of the grid.
+
+    Returns
+    -------
+    ndarray
+        Contiguous vector.
+    """
+    array = np.asarray(u, dtype=np.float64)
+    if array.shape not in (shape, (shape[0] * shape[1],)):
+        raise ValueError(
+            f"`{name}` must have the shape of the grid, {shape}, or be a vector with the "
+            f"same number of elements; its shape is {array.shape}"
+        )
+    return np.ascontiguousarray(array.reshape(-1))
 
 
 def environment(y: ArrayLike | None, name: str = "y") -> FloatArray:
@@ -133,16 +171,17 @@ def number(name: str, value: object) -> float:
 
 
 def coordinate_function(
-    name: str, function: RateFunction | PairFunction
+    name: str, function: float | Invariant | Callable[..., ArrayLike]
 ) -> tuple[Callable[..., FloatArray], bool]:
-    """Convert a function of the internal coordinate.
+    """Convert a function of the internal coordinates.
 
     Parameters
     ----------
     name : str
         Name for the error messages.
     function : callable, Invariant or float
-        Function ``f(x, t, y)`` or ``f(x, xp, t, y)``.
+        Function ``f(x, t, y)`` or ``f(x, xp, t, y)``, or the same with two coordinates
+        for each particle.
 
     Returns
     -------

@@ -15,12 +15,24 @@ from scipy.optimize import brentq
 ROOT = Path(__file__).parents[2]
 
 
-@pytest.mark.parametrize("name", ["_functions", "_grid", "_pbe", "_terms", "kernels"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "_functions",
+        "_grid",
+        "_grid2",
+        "_pbe",
+        "_pbe2",
+        "_terms",
+        "_terms2",
+        "kernels",
+    ],
+)
 def test_docstrings(name: str):
     """The examples give the results that they show."""
     result = doctest.testmod(importlib.import_module(f"pbelib.{name}"))
     assert result.failed == 0
-    assert result.attempted > 0 or name == "kernels"
+    assert result.attempted > 0
 
 
 def test_guide():

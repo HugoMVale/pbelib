@@ -3,7 +3,7 @@
 use numpy::{PyArray1, PyReadonlyArray1};
 use pbelib::function::Function;
 use pbelib::kernels;
-use pbelib::terms::{Aggregation, FlowFunction, FlowState};
+use pbelib::terms::{Aggregation, Aggregation2, FlowFunction, FlowState};
 use pbelib::{EnvironmentFunction, Error, StopFunction};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -36,7 +36,7 @@ fn call_array<'py>(
 /// Function, and whether it does not depend on `t` or `y`. It always receives them.
 pub type RateSpec = (Py<PyAny>, bool);
 
-/// Function `f(x, t, y)` or `f(x, xp, t, y)`.
+/// Function `f(x, t, y)` or `f(x, xp, t, y)`, or the same with two coordinates for each particle.
 pub struct Call {
     function: Py<PyAny>,
     invariant: bool,
@@ -104,6 +104,48 @@ impl PairSpec {
     }
 }
 
+/// Aggregation frequency for two coordinates.
+#[derive(FromPyObject)]
+pub enum PairSpec2 {
+    /// Name and coefficient of a built-in kernel for the total `x1 + x2`, and sticking probabilities.
+    Kernel(String, f64, Option<[f64; 3]>),
+    Function(Py<PyAny>, bool),
+}
+
+impl PairSpec2 {
+    pub fn aggregation(self) -> PyResult<Aggregation2> {
+        fn term(
+            kernel: impl Function<2> + 'static,
+            probabilities: Option<[f64; 3]>,
+        ) -> Aggregation2 {
+            let kernel = kernels::total(kernel);
+            match probabilities {
+                Some(probabilities) => {
+                    Aggregation2::from_kernel(kernels::sticking(kernel, probabilities))
+                }
+                None => Aggregation2::from_kernel(kernel),
+            }
+        }
+        let (name, a, sticking) = match self {
+            Self::Kernel(name, coefficient, sticking) => (name, coefficient, sticking),
+            Self::Function(function, invariant) => {
+                return Ok(Aggregation2::from_kernel(Call {
+                    function,
+                    invariant,
+                }));
+            }
+        };
+        Ok(match name.as_str() {
+            "constant" => term(kernels::constant(a), sticking),
+            "sum" => term(kernels::sum(a), sticking),
+            "product" => term(kernels::product(a), sticking),
+            "brownian" => term(kernels::brownian(a), sticking),
+            "shear" => term(kernels::shear(a), sticking),
+            _ => return Err(PyValueError::new_err(format!("unknown kernel '{name}'"))),
+        })
+    }
+}
+
 /// Fragments of breakage.
 #[derive(FromPyObject)]
 pub enum Daughters {
@@ -122,6 +164,28 @@ impl From<Daughters> for pbelib::terms::Daughters {
                 Self::self_similar_from_function(Call::from((function, true)))
             }
             Daughters::Function(function, invariant) => {
+                Self::from_function(Call::from((function, invariant)))
+            }
+        }
+    }
+}
+
+/// Fragments of breakage for two coordinates.
+#[derive(FromPyObject)]
+pub enum Daughters2 {
+    /// Fragments with the composition of the original particle.
+    SameComposition((Daughters,)),
+    /// Fractions of both volumes, and numbers.
+    Discrete(Vec<(f64, f64, f64)>),
+    Function(Py<PyAny>, bool),
+}
+
+impl From<Daughters2> for pbelib::terms::Daughters2 {
+    fn from(daughters: Daughters2) -> Self {
+        match daughters {
+            Daughters2::SameComposition((daughters,)) => Self::same_composition(daughters.into()),
+            Daughters2::Discrete(fragments) => Self::discrete(fragments),
+            Daughters2::Function(function, invariant) => {
                 Self::from_function(Call::from((function, invariant)))
             }
         }

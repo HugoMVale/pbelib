@@ -40,8 +40,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M15 Aggregation in 2D | M14 | done |
 | M16 Breakage in 2D | M15 | done |
 | M17 Growth in 2D | M14 | done |
-| M18 Equation in 2D | M15, M16, M17 | in review |
-| M19 Python for 2D | M18 | |
+| M18 Equation in 2D | M15, M16, M17 | done |
+| M19 Python for 2D | M18 | in review |
 | M20 Documentation for 2D | M19 | |
 | M21 Release 0.2.0 | M20 | |
 
@@ -317,10 +317,21 @@ M18a without `solve`, M18b with `solve`.
 
 Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`, `_pbe2.py`, and tests.
 
-- [ ] Bindings, type hints and docstrings of all types
-- [ ] Shapes `(n1, n2)` and flat vectors; sparse Jacobian
+- [x] Bindings, type hints and docstrings of all types
+- [x] Shapes `(n1, n2)` and flat vectors; sparse Jacobian
 
 **Done when** the results are those of Rust, and `solve_ivp` of SciPy works with `rhs` and `jacobian`.
+
+**Notes**
+
+- `_solver.py` has what `Pbe1` and `Pbe2` share: conversion of the arguments and results of `solve`, and the pool of native objects.
+- The functions `dydt` and `stop` receive `u` with the shape `(n1, n2)`. The functions of the terms receive vectors.
+- The coordinates of `marginal` and `pure_averages` are `"x1"` and `"x2"`, because a number could be taken for the axis of NumPy that is
+  summed.
+- `Solution2` is the solution for `Pbe2`. Rust has `Solution<Grid2>`.
+- Giving a kernel or `Daughters` for one coordinate to a term for two is an error that says what to use instead.
+- M20: SciPy is still not a dependency. The guide should say that the Jacobians of `Pbe2` need it.
+- M20: as in 1D, `rhs` does not allow other Python threads to run meanwhile, but `solve` does.
 
 ## M20 Documentation for 2D
 
@@ -398,3 +409,4 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 | 2027-01-02 | 2D: the exact Jacobian and the approximate one are two functions, `jacobian` and `approximate_jacobian`. The exact one is full with aggregation |
 | 2027-01-02 | 2D: our own linear solver calls `faer` directly, which becomes a dependency of the feature `solver`, because the one of `diffsol` panics for matrices that cannot be factorized |
 | 2027-01-02 | 2D: with BDF, aggregation conserves both amounts within the tolerance, not to rounding, because its Jacobian is approximate |
+| 2027-01-02 | Python for 2D: coordinates are selected by the names "x1" and "x2", not by a number, and the solution has its own class `Solution2` |
