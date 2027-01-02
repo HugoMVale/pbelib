@@ -493,7 +493,15 @@ impl Direction {
             }
             let cells = g.chunks(AVERAGE_POINTS).zip(weights.chunks(AVERAGE_POINTS));
             for (rate, (g, weights)) in rates.iter_mut().zip(cells) {
-                *rate = g.iter().zip(weights).map(|(g, weight)| g * weight).sum();
+                let average = |value: fn(f64) -> f64| -> f64 {
+                    let pairs = g.iter().zip(weights);
+                    pairs.map(|(g, weight)| value(*g) * weight).sum()
+                };
+                *rate = average(|g| g);
+                // Particles can still leave at the other points of an edge at the lower limit
+                if *rate == f64::INFINITY && g.iter().any(|g| *g < 0.0) {
+                    *rate = average(|g| g.min(0.0));
+                }
             }
             Ok(())
         })?;

@@ -175,14 +175,12 @@ fn exchange_of_the_coordinates() {
     assert_all_close(exchanged.rates(0.0, &u, &[]).unwrap().net, &net, 1e-13);
 }
 
+type Rate = fn(f64, f64) -> f64;
+
 /// Error after the time 1, relative to the number of particles, if `g1 = rates.0` and `g2 = rates.1`. The initial
 /// distribution is a peak, and `start(x1, x2)` gives the initial position of a particle and the factor of its
 /// density.
-fn error(
-    ncells: usize,
-    rates: (fn(f64, f64) -> f64, fn(f64, f64) -> f64),
-    start: fn(f64, f64) -> (f64, f64, f64),
-) -> f64 {
+fn error(ncells: usize, rates: (Rate, Rate), start: fn(f64, f64) -> (f64, f64, f64)) -> f64 {
     let axis = Grid1::linear(0.0, 10.0, ncells).unwrap();
     let grid = Grid2::new(axis.clone(), axis);
     let peak = |x1: f64, x2: f64| (-(x1 - 4.0).powi(2) - (x2 - 5.0).powi(2)).exp();
@@ -292,6 +290,24 @@ fn nucleation() {
     }
     let largest = u.iter().copied().fold(0.0, f64::max);
     assert!(u.iter().all(|u| *u > -1e-2 * largest));
+}
+
+/// An infinite rate on a part of an edge at the lower limit does not stop the particles that leave next to it.
+#[test]
+fn infinite_rates() {
+    let axis = Grid1::linear(0.0, 1.0, 4).unwrap();
+    let grid = Grid2::new(axis.clone(), axis);
+    // The sign changes at the center of the first cells of `x2`
+    let rate = |x1: f64, x2: f64| if x2 < 0.125 { 1.0 / x1 } else { -1.0 };
+    let growth = Growth2::new(move |x1, x2, _, _| rate(x1, x2), |_, _, _, _| 0.0);
+    let mut term = growth.on(&grid).unwrap();
+    let rates = term.rates(0.0, &[1.0; 16], &[]).unwrap();
+    // The point of the quadrature at the center, with a weight of 64/225, also has a negative rate
+    let weight = 0.5 + 32.0 / 225.0;
+    assert_close(rates.fluxes[0][0], -0.25 * weight, 1e-12);
+    for flux in &rates.fluxes[0][1..4] {
+        assert_close(*flux, -0.25, 1e-12);
+    }
 }
 
 #[test]
