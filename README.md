@@ -4,7 +4,7 @@
 [![codecov](https://codecov.io/gh/HugoMVale/pbelib/graph/badge.svg)](https://codecov.io/gh/HugoMVale/pbelib)
 
 Population balance equations, for Rust and Python: aggregation, breakage, growth, sources, inflow and
-outflow, with one internal coordinate (e.g. particle volume or diameter). The library is written in Rust, and
+outflow, with one or two internal coordinates (e.g. particle volume, or the masses of two components). The library is written in Rust, and
 can be used in two modes:
 
 - **Standalone**: pbelib integrates the equations, from an initial distribution to a given time or

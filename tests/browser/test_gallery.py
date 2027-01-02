@@ -16,7 +16,12 @@ from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 ROOT = Path(__file__).parents[2]
 SITE = ROOT / "docs/_build"
-CASES = sorted(path.stem for path in (ROOT / "docs/gallery").glob("[!i]*.rst"))
+# The pages that have an interactive figure
+CASES = sorted(
+    path.stem
+    for path in (ROOT / "docs/gallery").glob("*.rst")
+    if f'data-case="{path.stem}"' in path.read_text(encoding="utf-8")
+)
 
 
 class Handler(SimpleHTTPRequestHandler):

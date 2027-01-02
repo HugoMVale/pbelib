@@ -4,7 +4,7 @@ pbelib
 Population balance equations (PBEs), for Rust and Python.
 
 A PBE describes how the distribution of a property of particles, such as their volume or diameter,
-changes in time. pbelib solves PBEs with one such property, and any combination of aggregation,
+changes in time. pbelib solves PBEs with one or two such properties, and any combination of aggregation,
 breakage, growth, nucleation, sources, inflow and outflow. It can be used in two modes:
 
 - **Standalone:** pbelib integrates the equation, up to a given time or condition. Variables of the

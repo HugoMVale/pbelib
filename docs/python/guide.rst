@@ -204,6 +204,89 @@ If there are variables of the environment, put them after `u` in the state, and 
 
 Steady states can be found directly, by solving ``rhs = 0``, see :doc:`/gallery/crystallizer`.
 
+Two internal coordinates
+------------------------
+
+Some particles need two properties, such as the masses of two components, or the length and the width of a crystal. The classes for this
+have the suffix 2, and are used in the same way. A `Grid2` has one grid for each coordinate:
+
+>>> axis = pbelib.Grid1.geometric(0, 50, 1.3, 20)
+>>> grid = pbelib.Grid2(axis, axis)
+>>> u0 = grid.cell_averages(lambda x1, x2: np.exp(-x1 - x2))
+>>> u0.shape
+(20, 20)
+
+The element ``u[i, j]`` is for the cell `i` of `x1` and `j` of `x2`. A moment has one order for each coordinate: ``(0, 0)`` is the number of
+particles, and ``(1, 0)`` the total amount of `x1`. `Grid2.marginal` gives the distribution of one coordinate.
+
+Terms and solution
+^^^^^^^^^^^^^^^^^^
+
+The functions receive both coordinates, ``(x1, x2, t, y)``, and for two particles ``(x1, x2, xp1, xp2, t, y)``:
+
+>>> halves = pbelib.Daughters2.same_composition(pbelib.Daughters.equal(2))
+>>> pbe = pbelib.Pbe2(
+...     grid,
+...     aggregation=pbelib.Aggregation2(lambda x1, x2, xp1, xp2, t, y: y[0]),
+...     breakage=pbelib.Breakage2(lambda x1, x2, t, y: 0.1 * (x1 + x2), halves),
+... )
+>>> solution = pbe.solve((0, 1), u0, y0=[1.0], t_eval=[0, 1])
+>>> solution.u.shape
+(2, 20, 20)
+>>> mass = solution.moment((1, 0)) + solution.losses.moments[:, 0]
+>>> print(f"{mass[1] / mass[0]:.6f}")
+1.000000
+
+- **Aggregation and breakage** conserve both coordinates, so these must be amounts that add up. Use the masses of two
+  components, not the mass and the composition. Other conserved moments are possible with ``moments=(m1, m2)``.
+- **Aggregation frequencies:** `kernels.total` applies any frequency for one coordinate to ``x1 + x2``, and
+  `kernels.sticking` multiplies it by a probability that depends on the compositions.
+- **Fragments:** `Daughters2.same_composition` uses the definitions of `Daughters`. `Daughters2.discrete` has a list
+  of ``(z1, z2, number)``, which can also separate the components. A density ``d(x1, x2, xp1, xp2)`` is the most general form, but the
+  slowest. Make it `Invariant` if possible; otherwise it is evaluated again for each time.
+- **Growth:** `Growth2` has one rate for each coordinate. Nuclei enter the first cell of both.
+
+Pure particles
+^^^^^^^^^^^^^^
+
+Particles with only one of two components are at the limit of the domain. With ``pivots_at_start``, the first cells of a coordinate
+represent particles that have exactly nothing of it. Begin with a small cell, and continue with a logarithmic grid:
+
+>>> axis = pbelib.Grid1([0, *pbelib.Grid1.logarithmic(1e-2, 50, 20).edges])
+>>> grid = pbelib.Grid2(axis, axis, pivots_at_start=(True, True))
+>>> u0 = grid.pure_averages("x1", lambda a: np.exp(-a))
+>>> u0 += grid.pure_averages("x2", lambda b: np.exp(-b))
+>>> u0[0, 0] = 0
+
+The cell ``[0, 0]`` would have particles without any mass. They do not aggregate or break, but they are counted, so it is better to
+remove them. See :doc:`/gallery/two_components` for a complete example.
+
+Number of cells and method
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- The time of aggregation is proportional to the square of the total number of cells. With 40x40 cells, a solution takes about one second;
+  with 80x80, more than 10 times longer. Start with 20x20 cells.
+- For aggregation, and for growth on grids with equal cells, try ``method="tsit45"``. It also conserves the amounts to rounding, whereas the
+  default method conserves them within the tolerance.
+- Growth on logarithmic grids with very small cells needs many steps. Use larger cells, or ``order=1``, which is less accurate but
+  much faster.
+- If there is nucleation, the widths of adjacent cells should differ by less than a factor of 1.5.
+
+Other solvers
+^^^^^^^^^^^^^
+
+`Pbe2.rhs` also accepts a vector, as the solvers of SciPy need, and then returns a vector. The Jacobians are sparse matrices, and need
+SciPy, which is not installed with pbelib. With aggregation, use `Pbe2.approximate_jacobian`, because the exact one has almost no
+zeros:
+
+>>> pbe = pbelib.Pbe2(grid, aggregation=pbelib.Aggregation2(1.0))
+>>> result = solve_ivp(
+...     pbe.rhs, (0, 1), u0.ravel(), method="BDF", jac=pbe.approximate_jacobian
+... )
+>>> u = result.y[:, -1].reshape(grid.shape)
+>>> print(f"{grid.moment(u, (1, 0)) / grid.moment(u0, (1, 0)):.4f}")
+1.0000
+
 Accuracy
 --------
 

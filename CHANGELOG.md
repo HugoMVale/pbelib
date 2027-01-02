@@ -12,6 +12,7 @@
 - Python: the same for two internal coordinates, with `Grid2`, `Pbe2`, `Solution2`, `Losses2`, `Aggregation2`, `Breakage2`,
   `Daughters2`, `Growth2`, `Source2`, `Flow2`, `kernels.total` and `kernels.sticking`. The number density has the shape
   `(n1, n2)`, and `jacobian` and `approximate_jacobian` give sparse matrices of SciPy.
+- Documentation: both guides, the theory, the gallery and the benchmarks include two internal coordinates.
 - Rust, breaking: one trait `Function<N>` replaces `RateFunction` (`N = 1`) and `PairFunction` (`N = 2`). The values of
   the internal coordinate are given to `evaluate` as an array of slices.
 - Rust, breaking: `Solution` is generic over the grid. `Solution` without parameters is still that of `Pbe1`.

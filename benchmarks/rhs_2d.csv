@@ -1,0 +1,6 @@
+Term,20x20 cells,40x40 cells,80x80 cells
+"Aggregation, built-in",0.895,9.53,101
+"Aggregation, function",1.46,17.3,236
+"Breakage, `Invariant`",0.02,0.135,1.1
+"Breakage, function",0.0246,0.123,1.01
+"Growth, function",0.0563,0.205,0.842
