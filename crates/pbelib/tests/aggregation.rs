@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{Random, assert_close, integrate};
-use pbelib::function::PairFunction;
+use pbelib::function::Function;
 use pbelib::terms::{Aggregation, OutOfDomain};
 use pbelib::{Error, Grid1, kernels};
 
@@ -78,7 +78,7 @@ fn particles_at_the_end_of_the_grid() {
 }
 
 /// Solution at time `t` for `u(x, 0) = exp(-x)`.
-fn solve(grid: &Grid1, kernel: impl PairFunction + 'static, t: f64) -> Vec<f64> {
+fn solve(grid: &Grid1, kernel: impl Function<2> + 'static, t: f64) -> Vec<f64> {
     let mut term = Aggregation::from_kernel(kernel).on(grid).unwrap();
     let u0 = grid.cell_averages(|x| (-x).exp()).unwrap();
     integrate(u0, t, 100, |u| {

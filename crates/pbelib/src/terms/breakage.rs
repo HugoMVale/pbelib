@@ -6,7 +6,7 @@ use super::{
     Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity, check_not_negative,
 };
 use crate::error::{Error, Result, check_len};
-use crate::function::{Invariant, PairFunction, Pointwise, RateFunction};
+use crate::function::{Function, Invariant, Pointwise};
 use crate::grid::Grid1;
 use crate::quadrature::GaussLegendre;
 
@@ -59,7 +59,7 @@ const NEGATIVE_TOLERANCE: f64 = 1e-9;
 /// # Ok::<(), pbelib::Error>(())
 /// ```
 pub struct Breakage {
-    frequency: Box<dyn RateFunction>,
+    frequency: Box<dyn Function<1>>,
     daughters: Daughters,
     moment: f64,
     out_of_domain: OutOfDomain,
@@ -75,9 +75,9 @@ impl Breakage {
         Self::from_function(Pointwise(frequency), daughters)
     }
 
-    /// Define breakage with any [`RateFunction`] for the frequency.
+    /// Define breakage with any [`Function`] for the frequency.
     #[must_use]
-    pub fn from_function(frequency: impl RateFunction + 'static, daughters: Daughters) -> Self {
+    pub fn from_function(frequency: impl Function<1> + 'static, daughters: Daughters) -> Self {
         Self {
             frequency: Box::new(frequency),
             daughters,
@@ -147,8 +147,8 @@ impl fmt::Debug for Breakage {
 pub struct Daughters(Kind);
 
 enum Kind {
-    Function(Box<dyn PairFunction>),
-    SelfSimilar(Box<dyn RateFunction>),
+    Function(Box<dyn Function<2>>),
+    SelfSimilar(Box<dyn Function<1>>),
     Discrete(Vec<(f64, f64)>),
 }
 
@@ -180,10 +180,10 @@ impl Daughters {
         Self::from_function(Pointwise(distribution))
     }
 
-    /// Continuous distribution given by any [`PairFunction`], with the conditions of
+    /// Continuous distribution given by any [`Function`], with the conditions of
     /// [`invariant`](Self::invariant), or those of [`new`](Self::new) if it is not invariant.
     #[must_use]
-    pub fn from_function(distribution: impl PairFunction + 'static) -> Self {
+    pub fn from_function(distribution: impl Function<2> + 'static) -> Self {
         Self(Kind::Function(Box::new(distribution)))
     }
 
@@ -195,10 +195,10 @@ impl Daughters {
         Self::self_similar_from_function(Invariant(distribution))
     }
 
-    /// The same as [`self_similar`](Self::self_similar), with any [`RateFunction`]. It is evaluated only
+    /// The same as [`self_similar`](Self::self_similar), with any [`Function`]. It is evaluated only
     /// once, for `t = 0` and without environment variables.
     #[must_use]
-    pub fn self_similar_from_function(distribution: impl RateFunction + 'static) -> Self {
+    pub fn self_similar_from_function(distribution: impl Function<1> + 'static) -> Self {
         Self(Kind::SelfSimilar(Box::new(distribution)))
     }
 
@@ -238,10 +238,10 @@ impl fmt::Debug for Daughters {
 /// Distribution that depends on time or environment, or that was not evaluated yet, and the points
 /// where it is evaluated.
 struct Distribution {
-    function: Box<dyn PairFunction>,
+    function: Box<dyn Function<2>>,
     /// Fragments and original particles, for all points of the first cell, then of the second, ...
-    x1: Vec<f64>,
-    x2: Vec<f64>,
+    x: Vec<f64>,
+    xp: Vec<f64>,
     points: Vec<Point>,
     /// Number of points up to the end of each cell.
     ends: Vec<usize>,
@@ -258,7 +258,7 @@ struct Point {
 
 /// Breakage on a given grid. Created by [`Breakage::on`].
 pub struct BreakageTerm {
-    frequency: Box<dyn RateFunction>,
+    frequency: Box<dyn Function<1>>,
     centers: Vec<f64>,
     widths: Vec<f64>,
     values: Vec<f64>,
@@ -292,7 +292,7 @@ impl BreakageTerm {
                     .flat_map(|(points, parent)| points.iter().map(move |(v, _)| v / parent))
                     .collect();
                 let mut values = vec![0.0; fractions.len()];
-                f.evaluate(&fractions, 0.0, &[], &mut values)?;
+                f.evaluate([&fractions], 0.0, &[], &mut values)?;
                 let mut rest = values.as_mut_slice();
                 for (k, (points, &x)) in all.iter().zip(grid.centers()).enumerate() {
                     let (values, after) = rest.split_at_mut(points.len());
@@ -406,7 +406,7 @@ impl BreakageTerm {
         let invariant = self.frequency.is_invariant();
         self.validity.update(t, y, || {
             self.frequency
-                .evaluate(&self.centers, t, y, &mut self.values)?;
+                .evaluate([&self.centers], t, y, &mut self.values)?;
             check_not_negative("breakage frequency", &mut self.values, invariant)
         })?;
         if let Some(distribution) = &mut self.distribution {
@@ -532,16 +532,16 @@ impl Fragments {
 }
 
 impl Distribution {
-    fn new(function: Box<dyn PairFunction>, grid: &Grid1, moment: f64, pivots: &Pivots) -> Self {
+    fn new(function: Box<dyn Function<2>>, grid: &Grid1, moment: f64, pivots: &Pivots) -> Self {
         let rule = GaussLegendre::new(POINTS);
         let limits = limits(grid.edges()[0], grid.centers());
-        let (mut x1, mut x2, mut all, mut ends) = (vec![], vec![], vec![], vec![]);
+        let (mut fragments, mut parents, mut all, mut ends) = (vec![], vec![], vec![], vec![]);
         for (&parent, &parent_volume) in grid.centers().iter().zip(&pivots.volumes) {
             for (x, weight) in points(&rule, &limits, parent) {
                 // Rounding must not make the fragment larger than the particle
                 let volume = x.powf(moment).min(parent_volume);
-                x1.push(x);
-                x2.push(parent);
+                fragments.push(x);
+                parents.push(parent);
                 all.push(Point {
                     weight,
                     volume,
@@ -553,9 +553,9 @@ impl Distribution {
         Self {
             validity: Validity::new(function.is_invariant()),
             function,
-            values: vec![0.0; x1.len()],
-            x1,
-            x2,
+            values: vec![0.0; fragments.len()],
+            x: fragments,
+            xp: parents,
             points: all,
             ends,
         }
@@ -564,7 +564,7 @@ impl Distribution {
     fn update(&mut self, t: f64, y: &[f64], fragments: &mut Fragments) -> Result<()> {
         self.validity.update(t, y, || {
             self.function
-                .evaluate(&self.x1, &self.x2, t, y, &mut self.values)?;
+                .evaluate([&self.x, &self.xp], t, y, &mut self.values)?;
             fragments.clear();
             let invariant = self.function.is_invariant();
             let mut start = 0;

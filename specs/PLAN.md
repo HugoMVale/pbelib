@@ -35,8 +35,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M10 Rust documentation | M9 | done |
 | M11 Gallery | M10 | done |
 | M12 Interactive gallery | M11 | done |
-| M13 Design for two coordinates | M12 | in review |
-| M14 Foundations for two coordinates | M13 | |
+| M13 Design for two coordinates | M12 | done |
+| M14 Foundations for two coordinates | M13 | in review |
 | M15 Aggregation in 2D | M14 | |
 | M16 Breakage in 2D | M15 | |
 | M17 Growth in 2D | M14 | |
@@ -173,7 +173,7 @@ code in both guides is tested.
 
 - [x] Design, approved choices and milestones
 - [x] Prototype of the solver: dense, sparse and explicit
-- [ ] Hugo: review of the design
+- [x] Hugo: review of the design
 
 **Done when** Hugo approves the design, including the solver.
 
@@ -181,13 +181,24 @@ code in both guides is tested.
 
 Files: `function.rs`, `solve.rs`, `kernels.rs`, all 1D terms, the bindings, `pbelib-wasm`; new `grid2.rs`.
 
-- [ ] Benchmarks of 1D before the changes, for the comparison
-- [ ] `Function<N>` instead of `RateFunction` and `PairFunction`, with `Pointwise` and `Invariant` for N = 1, 2 and 4
-- [ ] Notation `a(x, xp, t, y)` in the code and documentation of 1D
-- [ ] Private trait for the equation in `solve.rs`; `Solution` generic over the grid
-- [ ] `Grid2`: averages, moments, marginal distributions, pure particles, pivots at 0
+- [x] Benchmarks of 1D before the changes, for the comparison
+- [x] `Function<N>` instead of `RateFunction` and `PairFunction`, with `Pointwise` and `Invariant` for N = 1, 2 and 4
+- [x] Notation `a(x, xp, t, y)` in the code and documentation of 1D
+- [x] Private trait for the equation in `solve.rs`; `Solution` generic over the grid
+- [x] `Grid2`: averages, moments, marginal distributions, pure particles, pivots at 0
 
 **Done when** all tests of 1D pass with the same results, and its benchmarks are not slower.
+
+**Notes**
+
+- The results of 1D are the same as those of 0.1.0 in every bit, for `rhs`, `jacobian`, `losses` and `solve` with all terms.
+  The times are the same within 2%, or shorter.
+- `Grid2` has the pivots of each axis (`pivots`), which M15 needs, and the enumeration `Axis` for functions of one coordinate.
+- `Solution<G>` needs the public trait `Grid`, which only our grids can implement, and only exists with the feature `solver`.
+  M18 implements it for `Grid2`, with `Losses2`.
+- M18: `Equation::add_jacobian` still has a dense matrix as argument, and `System` still gives the product of the Jacobian with a
+  vector to `diffsol`. Both have to change for the sparse matrix.
+- M18: `Averages` in `terms/mod.rs` is only for 1D. `Grid2::average_points` has what it needs for 2D.
 
 ## M15 Aggregation in 2D
 

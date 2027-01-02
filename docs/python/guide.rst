@@ -57,16 +57,16 @@ The frequencies and rates can depend on `x`, on the time `t`, and on a vector `y
 environment, such as concentrations or temperature. They can be given in three forms:
 
 - a number, if they are constant;
-- a function of ``(x, t, y)``, or ``(x1, x2, t, y)`` for the aggregation frequency;
-- `Invariant` with a function of ``x``, or ``(x1, x2)``, if they do not depend on `t` or `y`. It is
+- a function of ``(x, t, y)``, or ``(x, xp, t, y)`` for the aggregation frequency;
+- `Invariant` with a function of ``x``, or ``(x, xp)``, if they do not depend on `t` or `y`. It is
   evaluated only once, when the equation is created, which is faster. This matters most for the distribution
   of fragments.
 
 The functions must be *vectorized*: `x` is an array, and the result must be an array with the same shape,
 or a number. Use the functions of NumPy, and :func:`numpy.where` instead of ``if``:
 
->>> def frequency(x1, x2, t, y):
-...     return np.where(x1 + x2 < 10, y[0] * (x1 + x2), 0)
+>>> def frequency(x, xp, t, y):
+...     return np.where(x + xp < 10, y[0] * (x + xp), 0)
 >>> aggregation = pbelib.Aggregation(frequency)
 
 The frequencies of `pbelib.kernels` are faster still, because they do not call Python.

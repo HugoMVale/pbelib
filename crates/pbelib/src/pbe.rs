@@ -34,7 +34,7 @@ use crate::terms::{
 /// let grid = Grid1::geometric(0.0, 100.0, 1.1, 80)?;
 /// let mut u = grid.cell_averages(|x| (-x).exp())?;
 /// let mut pbe = Pbe1::builder(grid)
-///     .aggregation(Aggregation::new(|_x1, _x2, _t, _y| 1.0))
+///     .aggregation(Aggregation::new(|_x, _xp, _t, _y| 1.0))
 ///     .breakage(Breakage::new(|x, _t, _y| 0.1 * x, Daughters::uniform()))
 ///     .build()?;
 ///

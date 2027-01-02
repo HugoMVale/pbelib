@@ -38,7 +38,7 @@ def test_kernels(kernel: kernels.Kernel):
     """The built-in kernels are the same as their functions in Python."""
     grid = Grid1.logarithmic(1e-3, 10, 20)
     u = exponential(grid)
-    functions = [kernel, Invariant(kernel), lambda x1, x2, t, y: kernel(x1, x2)]
+    functions = [kernel, Invariant(kernel), lambda x, xp, t, y: kernel(x, xp)]
     native, *others = [
         Pbe1(grid, aggregation=Aggregation(f)).rhs(0, u) for f in functions
     ]

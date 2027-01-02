@@ -33,15 +33,15 @@ def _keep(rule: str) -> bool:
 class Aggregation:
     """Aggregation of particles.
 
-    Two particles `x1` and `x2` form a particle `x`, with ``x**m = x1**m + x2**m``. The
+    Two particles `x` and `xp` form a particle with the volume ``x**m + xp**m``. The
     method is the fixed pivot method of Kumar and Ramkrishna
     (:doi:`10.1016/0009-2509(96)88489-2`).
 
     Parameters
     ----------
     frequency : Kernel, callable, Invariant or float
-        Aggregation frequency: one of `pbelib.kernels`, a function ``a(x1, x2, t, y)``, or
-        a constant. It must be symmetric, and is evaluated only for ``x1 <= x2``. Negative
+        Aggregation frequency: one of `pbelib.kernels`, a function ``a(x, xp, t, y)``, or
+        a constant. It must be symmetric, and is evaluated only for ``x <= xp``. Negative
         values are taken as 0, or are an error if they do not depend on `t` or `y`.
     moment : float, default 1
         Conserved moment `m`: 1 if the internal coordinate is a mass or a volume, and 3 if
@@ -54,7 +54,7 @@ class Aggregation:
     --------
     >>> import pbelib
     >>> term = pbelib.Aggregation(pbelib.kernels.sum(0.5))
-    >>> term = pbelib.Aggregation(lambda x1, x2, t, y: y[0] * (x1 + x2))
+    >>> term = pbelib.Aggregation(lambda x, xp, t, y: y[0] * (x + xp))
     """
 
     frequency: Kernel | PairFunction

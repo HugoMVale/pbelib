@@ -6,20 +6,19 @@ use super::{
     Jacobian, LOSS_MOMENT, OutOfDomain, Pivots, Rates, Target, Validity, check_not_negative,
 };
 use crate::error::{Result, check_len};
-use crate::function::{PairFunction, Pointwise};
+use crate::function::{Function, Pointwise};
 use crate::grid::Grid1;
 
 /// Aggregation of particles.
 ///
-/// Two particles `x1` and `x2` form a particle `x`, with `x^m = x1^m + x2^m`. The conserved moment `m`
-/// is 1 (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter. For
+/// Two particles `x` and `x'` form a particle with the volume `x^m + x'^m`. The conserved moment `m` is 1 (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter. For
 /// `m = 1`, the rate of change of the number density `u` is
 ///
 /// ```text
 /// du/dt = 1/2 ∫(0,x) a(x-x', x') u(x-x') u(x') dx' - u(x) ∫(0,∞) a(x, x') u(x') dx'
 /// ```
 ///
-/// The aggregation frequency `a(x1, x2, t, y)` must be symmetric. It is evaluated only for `x1 <= x2`.
+/// The aggregation frequency `a(x, x', t, y)` must be symmetric. It is evaluated only for `x <= x'`.
 /// Negative values are taken as 0, or are an error if the function is
 /// [`Invariant`](crate::function::Invariant).
 ///
@@ -42,7 +41,7 @@ use crate::grid::Grid1;
 /// let u = grid.cell_averages(|x| (-x).exp())?;
 ///
 /// // Frequency proportional to a variable of the environment
-/// let mut term = Aggregation::new(|_x1, _x2, _t, y| y[0]).on(&grid)?;
+/// let mut term = Aggregation::new(|_x, _xp, _t, y| y[0]).on(&grid)?;
 /// let rates = term.rates(0.0, &u, &[2.0])?;
 ///
 /// // Each event removes two particles and creates one
@@ -51,22 +50,22 @@ use crate::grid::Grid1;
 /// # Ok::<(), pbelib::Error>(())
 /// ```
 pub struct Aggregation {
-    frequency: Box<dyn PairFunction>,
+    frequency: Box<dyn Function<2>>,
     moment: f64,
     out_of_domain: OutOfDomain,
 }
 
 impl Aggregation {
-    /// Define aggregation with a closure for the frequency, `a(x1, x2, t, y)`.
+    /// Define aggregation with a closure for the frequency, `a(x, x', t, y)`.
     #[must_use]
     pub fn new(frequency: impl Fn(f64, f64, f64, &[f64]) -> f64 + Send + Sync + 'static) -> Self {
         Self::from_kernel(Pointwise(frequency))
     }
 
     /// Define aggregation with one of the [`kernels`](crate::kernels), or with any other
-    /// [`PairFunction`].
+    /// [`Function`].
     #[must_use]
-    pub fn from_kernel(frequency: impl PairFunction + 'static) -> Self {
+    pub fn from_kernel(frequency: impl Function<2> + 'static) -> Self {
         Self {
             frequency: Box::new(frequency),
             moment: 1.0,
@@ -116,10 +115,10 @@ impl fmt::Debug for Aggregation {
 ///
 /// All pairs of cells `(j, k)`, with `j <= k`, are stored in the order (0, 0), (0, 1), ..., (1, 1), ...
 pub struct AggregationTerm {
-    frequency: Box<dyn PairFunction>,
+    frequency: Box<dyn Function<2>>,
     widths: Vec<f64>,
-    x1: Vec<f64>,
-    x2: Vec<f64>,
+    x: Vec<f64>,
+    xp: Vec<f64>,
     targets: Vec<Target>,
     /// Frequency of each pair, for the time and environment of `validity`. For equal cells it is
     /// divided by 2, not to count the events twice.
@@ -136,13 +135,13 @@ impl AggregationTerm {
         let n = grid.ncells();
         let pivots = Pivots::new(grid, definition.moment, definition.out_of_domain)?;
         let npairs = n * (n + 1) / 2;
-        let mut x1 = Vec::with_capacity(npairs);
-        let mut x2 = Vec::with_capacity(npairs);
+        let mut x = Vec::with_capacity(npairs);
+        let mut xp = Vec::with_capacity(npairs);
         let mut targets = Vec::with_capacity(npairs);
         for j in 0..n {
             for k in j..n {
-                x1.push(grid.centers()[j]);
-                x2.push(grid.centers()[k]);
+                x.push(grid.centers()[j]);
+                xp.push(grid.centers()[k]);
                 targets.push(pivots.assign(pivots.volumes[j] + pivots.volumes[k]));
             }
         }
@@ -150,8 +149,8 @@ impl AggregationTerm {
             validity: Validity::new(definition.frequency.is_invariant()),
             frequency: definition.frequency,
             widths: grid.widths().to_vec(),
-            x1,
-            x2,
+            x,
+            xp,
             targets,
             values: vec![0.0; npairs],
             numbers: vec![0.0; n],
@@ -248,7 +247,7 @@ impl AggregationTerm {
         let invariant = self.frequency.is_invariant();
         self.validity.update(t, y, || {
             self.frequency
-                .evaluate(&self.x1, &self.x2, t, y, &mut self.values)?;
+                .evaluate([&self.x, &self.xp], t, y, &mut self.values)?;
             check_not_negative("aggregation frequency", &mut self.values, invariant)?;
             let mut diagonal = 0;
             for j in 0..n {

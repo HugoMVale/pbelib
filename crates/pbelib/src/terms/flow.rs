@@ -4,7 +4,7 @@ use std::fmt;
 
 use super::{Averages, Jacobian};
 use crate::error::{Error, Result, check_finite, check_len};
-use crate::function::{Pointwise, RateFunction};
+use crate::function::{Function, Pointwise};
 use crate::grid::Grid1;
 
 /// Volume and flow rates of a well-mixed system at a given time.
@@ -111,7 +111,7 @@ where
 /// ```
 pub struct Flow {
     state: Box<dyn FlowFunction>,
-    inlet: Option<Box<dyn RateFunction>>,
+    inlet: Option<Box<dyn Function<1>>>,
 }
 
 impl Flow {
@@ -136,9 +136,9 @@ impl Flow {
         self.inlet_from_function(Pointwise(density))
     }
 
-    /// Set the number density of the inflow with any [`RateFunction`].
+    /// Set the number density of the inflow with any [`Function`].
     #[must_use]
-    pub fn inlet_from_function(mut self, density: impl RateFunction + 'static) -> Self {
+    pub fn inlet_from_function(mut self, density: impl Function<1> + 'static) -> Self {
         self.inlet = Some(Box::new(density));
         self
     }

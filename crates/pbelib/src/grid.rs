@@ -1,11 +1,39 @@
 //! Grids for the internal coordinate.
 
+#[cfg(feature = "solver")]
+use std::fmt;
+
 use crate::error::{Error, Result, check_finite, check_len};
-use crate::function::RateFunction;
+use crate::function::Function;
 use crate::quadrature::GaussLegendre;
 
+#[cfg(feature = "solver")]
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::Grid1 {}
+}
+
+/// Grid for any number of internal coordinates. Only the grids of this library implement it.
+#[cfg(feature = "solver")]
+pub trait Grid: Clone + fmt::Debug + PartialEq + sealed::Sealed {
+    /// What leaves the domain of this grid.
+    type Losses: Clone + fmt::Debug + PartialEq;
+
+    /// Number of cells.
+    fn ncells(&self) -> usize;
+}
+
+#[cfg(feature = "solver")]
+impl Grid for Grid1 {
+    type Losses = crate::terms::Losses;
+
+    fn ncells(&self) -> usize {
+        self.ncells()
+    }
+}
+
 /// Points of the quadrature in each cell, to compute averages.
-const AVERAGE_POINTS: usize = 5;
+pub(crate) const AVERAGE_POINTS: usize = 5;
 
 /// Grid with one internal coordinate, divided into adjacent cells.
 ///
@@ -201,20 +229,20 @@ impl Grid1 {
     pub fn cell_averages(&self, mut f: impl FnMut(f64) -> f64) -> Result<Vec<f64>> {
         let (x, weights) = self.average_points();
         let values: Vec<f64> = x.into_iter().map(&mut f).collect();
-        average(&weights, &values)
+        average(&weights, &values, AVERAGE_POINTS)
     }
 
-    /// The same as [`cell_averages`](Self::cell_averages), with any [`RateFunction`]. It is evaluated for
+    /// The same as [`cell_averages`](Self::cell_averages), with any [`Function`]. It is evaluated for
     /// `t = 0`, without environment variables.
     ///
     /// # Errors
     ///
     /// If the function fails, or if one of its values is not finite.
-    pub fn cell_averages_from_function(&self, f: &impl RateFunction) -> Result<Vec<f64>> {
+    pub fn cell_averages_from_function(&self, f: &impl Function<1>) -> Result<Vec<f64>> {
         let (x, weights) = self.average_points();
         let mut values = vec![0.0; x.len()];
-        f.evaluate(&x, 0.0, &[], &mut values)?;
-        average(&weights, &values)
+        f.evaluate([&x], 0.0, &[], &mut values)?;
+        average(&weights, &values, AVERAGE_POINTS)
     }
 
     /// Points where a function has to be evaluated to compute its averages, [`AVERAGE_POINTS`] for each
@@ -254,11 +282,9 @@ impl Grid1 {
     }
 }
 
-/// Averages of a function over each cell, see [`Grid1::average_points`].
-pub(crate) fn average(weights: &[f64], values: &[f64]) -> Result<Vec<f64>> {
-    let cells = weights
-        .chunks(AVERAGE_POINTS)
-        .zip(values.chunks(AVERAGE_POINTS));
+/// Averages of a function over each cell, from its values at a number of points in each cell.
+pub(crate) fn average(weights: &[f64], values: &[f64], points: usize) -> Result<Vec<f64>> {
+    let cells = weights.chunks(points).zip(values.chunks(points));
     let averages: Vec<f64> = cells
         .map(|(weights, values)| weights.iter().zip(values).map(|(w, v)| w * v).sum())
         .collect();

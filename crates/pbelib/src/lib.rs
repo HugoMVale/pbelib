@@ -10,6 +10,7 @@
 mod error;
 pub mod function;
 mod grid;
+mod grid2;
 #[cfg(feature = "solver")]
 pub mod guide;
 pub mod kernels;
@@ -22,7 +23,10 @@ pub mod terms;
 mod weno;
 
 pub use error::{Error, Result};
+#[cfg(feature = "solver")]
+pub use grid::Grid;
 pub use grid::Grid1;
+pub use grid2::{Axis, Grid2};
 pub use pbe::{Pbe1, Pbe1Builder};
 #[cfg(feature = "solver")]
 pub use solve::{
