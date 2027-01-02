@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Rust: `Grid2`, a grid for two internal coordinates. The equation follows.
+- Rust: `Grid2`, a grid for two internal coordinates, and `Aggregation2`, aggregation by the method of
+  [Vale and McKenna (2005)](https://doi.org/10.1021/ie050179s). The equation follows.
+- Rust: kernels for two coordinates, `kernels::total` and `kernels::sticking`.
 - Rust, breaking: one trait `Function<N>` replaces `RateFunction` (`N = 1`) and `PairFunction` (`N = 2`). The values of
   the internal coordinate are given to `evaluate` as an array of slices.
 - Rust, breaking: `Solution` is generic over the grid. `Solution` without parameters is still that of `Pbe1`.

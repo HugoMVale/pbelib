@@ -36,8 +36,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M11 Gallery | M10 | done |
 | M12 Interactive gallery | M11 | done |
 | M13 Design for two coordinates | M12 | done |
-| M14 Foundations for two coordinates | M13 | in review |
-| M15 Aggregation in 2D | M14 | |
+| M14 Foundations for two coordinates | M13 | done |
+| M15 Aggregation in 2D | M14 | in review |
 | M16 Breakage in 2D | M15 | |
 | M17 Growth in 2D | M14 | |
 | M18 Equation in 2D | M15, M16, M17 | |
@@ -202,15 +202,27 @@ Files: `function.rs`, `solve.rs`, `kernels.rs`, all 1D terms, the bindings, `pbe
 
 ## M15 Aggregation in 2D
 
-Files: `terms/mod.rs` (pivots), `kernels.rs`; new `terms/aggregation2.rs`, `tests/aggregation2.rs`.
+Files: `terms/mod.rs` (pivots), `kernels.rs`; new `terms/pivots2.rs`, `terms/aggregation2.rs`, `tests/aggregation2.rs`.
 
-- [ ] Distribution over the pivots, with the rules for all limits, the corner and the losses; also used by M16
-- [ ] `Aggregation2`, with one table for each axis, and the functions evaluated in blocks
-- [ ] Derivatives: exact, and only the death rate
-- [ ] Kernels `total` and `sticking`
-- [ ] Solutions of Gelbard and Seinfeld; kernels of the total mass against 1D; pure particles
+- [x] Distribution over the pivots, with the rules for all limits, the corner and the losses; also used by M16
+- [x] `Aggregation2`, with one table for each axis, and the functions evaluated in blocks
+- [x] Derivatives: exact, and only the death rate
+- [x] Kernels `total` and `sticking`
+- [x] Solutions of Gelbard and Seinfeld; kernels of the total mass against 1D; pure particles
 
 **Done when** Table 1 of the paper is reproduced, and both amounts are conserved to rounding on random grids.
+
+**Notes**
+
+- Errors of the moments for case study 1, in %, with 30, 40 and 50 cells per axis: (2, 0) 13.4, 7.3, 4.4 (Table 1: 13.1, 7.2, 4.3);
+  (3, 0) 47.1, 23.9, 13.9 (45.6, 23.5, 13.7); (2, 1) 13.4, 7.3, 4.4 (13.3, 7.3, 4.4). The paper does not give the limits of the
+  grids. Those of `x1` are from its figures, and those of `x2` are 5 times larger, as the mean mass.
+- Time of `rates`: 8 ms for 40x40 cells and 94 ms for 80x80, on a logarithmic grid. With `OutOfDomain::Move` on a linear grid it is 5 to
+  6 times longer, because half of the pairs are above the last pivots, and their distribution is not stored.
+- M16: `Pivots2::assign` gives the cells and weights of a fragment. It returns `None` for what is lost, also with
+  `OutOfDomain::Move`, if no particle of the same composition is between the pivots. Aggregation never has this case.
+- M18: `add_jacobian` gives the derivatives to a closure, with two rows after the cells for the losses. `death_derivatives` is the
+  approximation for `solve`. Both are marked as not used yet; remove these marks (`expect(dead_code)`).
 
 ## M16 Breakage in 2D
 
