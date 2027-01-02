@@ -1,8 +1,9 @@
 Gallery
 =======
 
-What population balance equations describe, and how to solve them. On each page, you can change the parameters and
-see the particles evolve; the calculations are made by pbelib in your browser. The code is given in Python, and for
+What population balance equations describe, and how to solve them. On the pages with one
+internal coordinate, you can change the parameters and see the particles evolve; the calculations are made by pbelib in
+your browser. The code is given in Python, and for
 some cases also in Rust.
 
 .. grid:: 1 2 2 3
@@ -62,6 +63,24 @@ some cases also in Rust.
 
       Start-up, and the steady state of a tank with flow.
 
+   .. grid-item-card:: Aggregation of two components
+      :link: two_components
+      :link-type: doc
+
+      .. plot:: gallery/cards.py two_components
+         :alt: Drawing of the process
+
+      Two internal coordinates: how fast pure particles mix.
+
+   .. grid-item-card:: Shape of crystals
+      :link: crystal_shape
+      :link-type: doc
+
+      .. plot:: gallery/cards.py crystal_shape
+         :alt: Drawing of the process
+
+      Two internal coordinates: needles or compact crystals.
+
 The scripts are in the `repository <https://github.com/HugoMVale/pbelib>`_: those for Python in ``examples``, which
 need Matplotlib and one of them SciPy, and those for Rust in ``crates/pbelib/examples``. Run the latter with
 ``cargo run --release --example aggregation``, for example.
@@ -76,3 +95,5 @@ need Matplotlib and one of them SciPy, and those for Rust in ``crates/pbelib/exa
    growth
    seeded_batch
    crystallizer
+   two_components
+   crystal_shape

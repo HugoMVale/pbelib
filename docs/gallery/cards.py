@@ -5,7 +5,7 @@ from collections.abc import Iterable
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.patches import Circle, FancyArrowPatch, Polygon, Rectangle
+from matplotlib.patches import Circle, FancyArrowPatch, Polygon, Rectangle, Wedge
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 LIQUID, GRAY = "#cce3fd", "#666666"
@@ -101,3 +101,28 @@ def crystallizer() -> None:
     sizes = [(2.0, 0.8, 0.3), (2.8, 1.7, 0.4), (3.7, 1.5, 0.22), (3.0, 0.8, 0.15)]
     for x, y, size in [*sizes, (2.1, 1.7, 0.12), (3.7, 0.8, 0.2)]:
         crystal(ax, x, y, size)
+
+
+def two_components() -> None:
+    """Two pure particles form one with both components."""
+    ax = canvas()
+    circles(ax, [(0.9, 2.1, 0.6)])
+    circles(ax, [(1.5, 0.8, 0.6)], ORANGE)
+    arrow(ax, (2.4, 1.5), (3.6, 1.5))
+    for start, color in ((90, BLUE), (270, ORANGE)):
+        half = Wedge((4.7, 1.5), 0.6 * 2**0.5, start, start + 180)
+        half.set(facecolor=color, edgecolor="white")
+        ax.add_patch(half)
+
+
+def crystal_shape() -> None:
+    """Show a seed that becomes a needle or a compact crystal."""
+    ax = canvas()
+    for x, y, length, width in [
+        (0.5, 1.25, 0.5, 0.5),
+        (3.3, 2.1, 2.5, 0.5),
+        (3.9, 0.3, 1.12, 1.12),
+    ]:
+        ax.add_patch(Rectangle((x, y), length, width, facecolor=BLUE))
+    arrow(ax, (1.3, 1.7), (3.0, 2.3))
+    arrow(ax, (1.3, 1.3), (3.5, 0.9))

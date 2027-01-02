@@ -1,6 +1,7 @@
 # pbelib
 
-Population balance equations in Rust: aggregation, breakage, growth, sources and flow.
+Population balance equations in Rust: aggregation, breakage, growth, sources and flow, with one or two internal
+coordinates.
 
 The interface can still change until version 1.0.
 

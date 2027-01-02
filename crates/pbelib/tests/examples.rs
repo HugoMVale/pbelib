@@ -11,6 +11,8 @@ mod aggregation;
 mod breakage;
 #[path = "../examples/crystallizer.rs"]
 mod crystallizer;
+#[path = "../examples/two_components.rs"]
+mod two_components;
 
 fn check(grid: &Grid1, solution: &Solution, exact: fn(f64, f64) -> f64) {
     for (i, &t) in solution.times().iter().enumerate() {
@@ -66,4 +68,19 @@ fn crystallizer_reaches_the_steady_state() {
         assert!((u - exact).abs() < 1e-3 * expected[0]);
     }
     assert!(crystallizer::largest_rate(&mut pbe, u, y).unwrap() < 1e-4);
+}
+
+#[test]
+fn two_components_mix() {
+    let (grid, solution) = two_components::solve([1.0; 3]).unwrap();
+    let numbers = solution.moments([0.0, 0.0]).unwrap();
+    for (i, number) in numbers.iter().enumerate() {
+        let expected = two_components::exact(number / numbers[0]);
+        let pure = two_components::pure_fraction(&grid, solution.u(i));
+        assert!((pure / expected - 1.0).abs() < 1e-5, "{pure} != {expected}");
+    }
+    for orders in [[1.0, 0.0], [0.0, 1.0]] {
+        let mass = solution.moments(orders).unwrap();
+        assert!((mass[3] / mass[0] - 1.0).abs() < 1e-5);
+    }
 }

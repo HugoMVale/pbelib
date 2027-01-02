@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 ROOT = Path(__file__).parents[2]
@@ -150,3 +151,61 @@ def test_crystallizer():
     ):
         assert_allclose(state[-1], exact, rtol=5e-4)
         assert_allclose(state[:-1], u, atol=1e-3 * u[0])
+
+
+def test_two_components():
+    """The fraction of pure particles is analytical, and both masses are constant."""
+    variables = run("two_components")
+    fraction, solutions = variables["pure_fraction"], variables["solutions"]
+    for solution in solutions.values():
+        assert solution.stop_reason == "condition"
+        for orders in ((1, 0), (0, 1)):
+            mass = solution.moment(orders)
+            assert_allclose(mass, mass[0], rtol=1e-6)
+    same, attract, repel = solutions.values()
+    number = same.moment((0, 0)) / same.moment((0, 0))[0]
+    expected = variables["exact"](number)
+    assert_allclose([fraction(u) for u in same.u], expected, rtol=1e-4)
+    assert fraction(attract.u[-1]) < expected[-1] < fraction(repel.u[-1])
+
+
+def test_crystal_shape():
+    """All crystals grow at the same rate, so their mean sizes have a simple equation."""
+    variables = run("crystal_shape")
+    grid, seeds, shape = (variables[key] for key in ("grid", "seeds", "SHAPE"))
+    rates = variables["length_rate"], variables["width_rate"]
+    number = grid.moment(seeds, (0, 0))
+    length0, width0, product0, square0, solute0 = (
+        grid.moment(seeds, orders) / number
+        for orders in ((1, 0), (0, 1), (1, 1), (0, 2), (1, 2))
+    )
+
+    def sizes(t, state):
+        # The distribution moves by (a, b) without changing its shape
+        a, b, s = state
+        solute = solute0 + 2 * b * product0 + b**2 * length0
+        solute += a * (square0 + 2 * b * width0 + b**2)
+        available = total(t) - shape * number * solute
+        assert_allclose(s, available, atol=1e-6)
+        growth = [rate(s) for rate in rates]
+        change = growth[0] * (square0 + 2 * b * width0 + b**2)
+        change += 2 * growth[1] * (product0 + b * length0 + a * (width0 + b))
+        return [*growth, feed - shape * number * change]
+
+    final = {}
+    for name, solution in variables["solutions"].items():
+        start, feed = solution.y[0]
+
+        def total(t, start=start, feed=feed):
+            return start + feed * t + shape * number * solute0
+
+        end = solution.t[-1]
+        state = solve_ivp(
+            sizes, (0, end), [0, 0, start], method="LSODA", rtol=1e-9, atol=1e-10
+        ).y[:, -1]
+        mean = [solution.moment(o)[-1] / number for o in ((1, 0), (0, 1))]
+        assert_allclose(mean, [length0 + state[0], width0 + state[1]], rtol=1e-3)
+        solute = solution.y[:, 0] + shape * solution.moment((1, 2))
+        assert_allclose(solute, total(solution.t), rtol=1e-3)
+        final[name] = mean[0] / mean[1]
+    assert final["all at once"] > 2 * final["slow feed"]

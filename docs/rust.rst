@@ -35,7 +35,8 @@ Documentation
 Both are for the current state of the repository. Those of each published version are on
 `docs.rs <https://docs.rs/pbelib>`_. The :doc:`theory` is the same for Rust and Python.
 
-Complete examples are in the :doc:`gallery/index`: aggregation, breakage and a continuous crystallizer.
+Complete examples are in the :doc:`gallery/index`: aggregation, breakage, a continuous
+crystallizer, and aggregation of two components.
 
 Features
 --------

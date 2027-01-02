@@ -41,8 +41,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M16 Breakage in 2D | M15 | done |
 | M17 Growth in 2D | M14 | done |
 | M18 Equation in 2D | M15, M16, M17 | done |
-| M19 Python for 2D | M18 | in review |
-| M20 Documentation for 2D | M19 | |
+| M19 Python for 2D | M18 | done |
+| M20 Documentation for 2D | M19 | in review |
 | M21 Release 0.2.0 | M20 | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
@@ -335,11 +335,30 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 
 ## M20 Documentation for 2D
 
-- [ ] Both guides, and the theory with the limitations
-- [ ] Gallery: aggregation of two components, and crystals with two sizes; static figures
-- [ ] Benchmarks; decision about threads
+- [x] Both guides, and the theory with the limitations
+- [x] Gallery: aggregation of two components, and crystals with two sizes; static figures
+- [x] Benchmarks for 2D
+- [ ] Decision of Hugo about threads
 
 **Done when** all examples are tested, and the site builds without warnings.
+
+**Notes**
+
+- Threads: a prototype (not merged) divided the sum over pairs of cells with `std::thread::scope`, without new dependencies. Milliseconds
+  per evaluation, on 6 cores:
+
+  | Cells | 1 thread | 2 | 4 | 6 |
+  |:--|--:|--:|--:|--:|
+  | 20x20 | 0.83 | 0.68 | 0.51 | 0.53 |
+  | 40x40 | 14.3 | 7.7 | 4.3 | 3.2 |
+  | 60x60 | 29.5 | 17.2 | 10.1 | 7.8 |
+  | 80x80 | 142 | 76 | 41 | 31 |
+
+  Proposal: an option of the equation with the number of threads, 1 by default, so that nothing changes for users who already run
+  several calculations at the same time. The last digits of the results would depend on the number of threads.
+- `benchmarks/run.py 2` runs only the part for two coordinates. Before, calls of more than 50 ms always had the same time `t`, so the
+  functions were not evaluated again; no published number was affected.
+- M21: the guide and `docs/rust.rst` have `version = "0.1"` in the example for `Cargo.toml`.
 
 ## M21 Release 0.2.0
 

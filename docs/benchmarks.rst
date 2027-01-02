@@ -58,3 +58,36 @@ integration in time.
 - ``bdf`` is much faster than the method of the same name in SciPy, and comparable to LSODA. The latter
   detects stiffness, and is a good choice for the embedded mode.
 - The solvers interpret the tolerances differently, so times should be compared together with the errors.
+
+Two internal coordinates
+------------------------
+
+Errors of the number density, compared with analytical solutions, and weighted with `x1`. The grids are logarithmic over 3 to 4
+orders of magnitude for aggregation and breakage, and linear for growth.
+
+.. csv-table::
+   :file: ../benchmarks/convergence_2d.csv
+   :header-rows: 1
+
+Time of a call of `Pbe2.rhs`, in milliseconds:
+
+.. csv-table::
+   :file: ../benchmarks/rhs_2d.csv
+   :header-rows: 1
+
+Time of a call of `Pbe2.approximate_jacobian`, in milliseconds:
+
+.. csv-table::
+   :file: ../benchmarks/approximate_jacobian_2d.csv
+   :header-rows: 1
+
+Time of a complete solution with 40x40 cells, in seconds, with the same tolerances as above. The implicit method of SciPy
+uses `Pbe2.approximate_jacobian`.
+
+.. csv-table::
+   :file: ../benchmarks/solvers_2d.csv
+   :header-rows: 1
+
+- Aggregation needs most of the time. It is proportional to the square of the total number of cells, so twice as many cells for each
+  coordinate need about 16 times more time. Start with a coarse grid.
+- For aggregation, the explicit method is faster here; for breakage the implicit one.

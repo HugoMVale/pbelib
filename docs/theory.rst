@@ -26,8 +26,8 @@ The moment of order :math:`k` is :math:`M_k = \sum_i u_i \, \Delta x_i \, x_i^k`
 Aggregation and breakage
 ------------------------
 
-Two particles :math:`x_1` and :math:`x_2` form a particle :math:`x`, with
-:math:`x^m = x_1^m + x_2^m`. The conserved moment :math:`m` is 1 if :math:`x` is a volume or a mass, and
+Two particles :math:`x'` and :math:`x''` form a particle :math:`x`, with
+:math:`x^m = x'^m + x''^m`. The conserved moment :math:`m` is 1 if :math:`x` is a volume or a mass, and
 3 if it is a diameter. For :math:`m = 1`,
 
 .. math::
@@ -92,12 +92,69 @@ The source and the density of the inflow are averaged over each cell by Gauss-Le
 points. By default, :math:`dV/dt = q_\mathrm{in} - q_\mathrm{out}`; then the outflow has no effect on the
 number density.
 
+Two internal coordinates
+------------------------
+
+With two internal coordinates, the number density :math:`u(x_1, x_2, t)` is the number of particles per unit of both, and of
+volume of the system:
+
+.. math::
+
+   \frac{\partial u}{\partial t} = -\frac{\partial (g_1 u)}{\partial x_1} -\frac{\partial (g_2 u)}{\partial x_2}
+   + \dot u_\mathrm{agg} + \dot u_\mathrm{break} + s
+   + \frac{q_\mathrm{in} u_\mathrm{in} - q_\mathrm{out} u}{V} - \frac{u}{V} \frac{dV}{dt}
+
+The cells are rectangles, and the unknowns are the averages :math:`u_{i,j}` over them.
+
+**Aggregation and breakage** conserve a moment of each coordinate, :math:`x_1^{m_1}` and :math:`x_2^{m_2}`. Both coordinates are
+therefore amounts, such as the masses of two components; the composition cannot be a coordinate. For
+:math:`m_1 = m_2 = 1`,
+
+.. math::
+
+   \dot u_\mathrm{agg} = {} & \frac{1}{2} \int_0^{x_1} \int_0^{x_2} a(x_1 - x_1', x_2 - x_2', x_1', x_2') \,
+   u(x_1 - x_1', x_2 - x_2') \, u(x_1', x_2') \, dx_2' \, dx_1' \\
+   & - u(x_1, x_2) \int_0^\infty \int_0^\infty a(x_1, x_2, x_1', x_2') \, u(x_1', x_2') \, dx_2' \, dx_1'
+
+.. math::
+
+   \dot u_\mathrm{break} = \int_{x_1}^\infty \int_{x_2}^\infty d(x_1, x_2, x_1', x_2') \, b(x_1', x_2') \,
+   u(x_1', x_2') \, dx_2' \, dx_1' - b(x_1, x_2) \, u(x_1, x_2)
+
+The method is the extended fixed pivot method of Vale and McKenna (:doi:`10.1021/ie050179s`):
+
+- A new particle is distributed over the four nearest pivots, such that the number of particles, both amounts and
+  their product are conserved.
+- Between the last pivots and the end of the grid, a particle is replaced by a larger number of particles with the same
+  composition, as large as the last pivots allow. Both amounts are conserved, but not the number.
+- Fragments between the start of the grid and the first pivots are replaced by particles with their average composition at the first
+  pivots, which conserves both amounts.
+- The first pivots can be at 0 instead of at the centers of the cells. They represent particles without that component, so pure
+  particles stay pure. The pivot :math:`(0, 0)` has no mass, and its particles neither aggregate nor break.
+
+**Growth** uses the method for one coordinate along each row and column of cells. The fluxes of all of them are computed for the
+same time, without splitting. The growth rates are averaged over each edge.
+
+**Limitations.**
+
+- The error of aggregation and breakage is of second order, as for one coordinate, but fewer cells are possible. The time and the memory
+  of aggregation are proportional to the square of the total number of cells: 10 MB for 40x40 cells, and 160 MB for 80x80.
+- Growth has order 5 only if :math:`g_1` depends on :math:`x_1` only, and :math:`g_2` on :math:`x_2` only. Otherwise the order is
+  2 on fine grids. With less than about 50 cells per coordinate, the additional error is small.
+- Growth spreads the particles of a cell over it, also in the cells with pivots at 0, so it cannot keep particles exactly pure.
+- Nuclei can form a line that is much narrower than the cells. If the widths of adjacent cells then differ by a factor of 1.7,
+  order 5 amplifies rounding errors, and 10% of the particles are in wrong cells. Use factors below 1.5, or order 3.
+
 Jacobian
 --------
 
 The Jacobian has the derivatives :math:`\partial \dot u_i / \partial u_j` and is computed without finite differences.
 Aggregation is quadratic in :math:`u`, and breakage and flow are linear, so their derivatives are simple.
 Those of growth are computed by automatic differentiation of the WENO method.
+
+For two coordinates, the matrix is sparse. With aggregation, however, almost all derivatives are different from 0. The implicit
+method then uses an approximation that has only the death of particles by aggregation. This does not change the solution, only the
+number of iterations.
 
 Integration in time
 -------------------
@@ -107,4 +164,6 @@ variable order (BDF), and an explicit Runge-Kutta method of order 5 (Tsitouras).
 steps according to the tolerances.
 
 What leaves the grid is integrated together with :math:`u`. The balances of the conserved moment, or of the
-number of particles for growth, are therefore exact to rounding.
+number of particles for growth, are therefore exact to rounding. There is one exception: for two coordinates, aggregation with the
+implicit method conserves both amounts only within the tolerance, because of the approximate Jacobian. For a relative tolerance of
+1e-6, the error is between 1e-9 and 1e-8.

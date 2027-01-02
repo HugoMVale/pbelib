@@ -320,6 +320,83 @@ If this is the only mode you need, disable the default features. The library the
 pbelib = { version = "0.1", default-features = false }
 ```
 
+# Two internal coordinates
+
+Some particles need two properties, such as the masses of two components, or the length and the width of a crystal. The
+types for this have the suffix 2, and are used in the same way. A [`Grid2`] has a [`Grid1`] for each coordinate. The cell
+`(i, j)` has the index `i * n2 + j` in `u`, where `n2` is the number of cells of `x2`:
+
+```
+use pbelib::terms::{Aggregation2, Breakage2, Daughters, Daughters2};
+use pbelib::{Grid1, Grid2, Options, Pbe2, Problem, kernels};
+
+let axis = Grid1::geometric(0.0, 50.0, 1.3, 20)?;
+let grid = Grid2::new(axis.clone(), axis);
+let u0 = grid.cell_averages(|x1, x2| (-x1 - x2).exp())?;
+
+let halves = Daughters2::same_composition(Daughters::equal(2));
+let mut pbe = Pbe2::builder(grid)
+    .aggregation(Aggregation2::from_kernel(kernels::total(kernels::constant(1.0))))
+    .breakage(Breakage2::new(|x1, x2, _t, _y| 0.1 * (x1 + x2), halves))
+    .build()?;
+let solution = pbe.solve(&Problem::new((0.0, 1.0), u0), &Options::default())?;
+
+// A moment has one order for each coordinate. The amount of `x1` is conserved
+let (mass, last) = (solution.moments([1.0, 0.0])?, solution.len() - 1);
+let total = mass[last] + solution.losses()[last].moments[0];
+assert!((total / mass[0] - 1.0).abs() < 1e-6);
+# Ok::<(), pbelib::Error>(())
+```
+
+- **Aggregation and breakage** conserve both coordinates, so these must be amounts that add up. Use the masses of two
+  components, not the mass and the composition. Other conserved moments are possible with `.moments([m1, m2])`.
+- **Aggregation frequencies:** closures have the arguments `(x1, x2, xp1, xp2, t, y)`. [`kernels::total`] applies any
+  frequency for one coordinate to `x1 + x2`, and [`kernels::sticking`] multiplies it by a probability that depends on
+  the compositions.
+- **Fragments:** [`Daughters2::same_composition`] uses the definitions of [`Daughters`]. [`Daughters2::discrete`] has a
+  list of `(z1, z2, number)`, which can also separate the components. A density is the most general form, but the slowest. Use
+  [`Daughters2::invariant`] for it if possible; otherwise it is evaluated again for each time.
+- **Growth:** [`Growth2`] has one rate for each coordinate. Nuclei enter the first cell of both.
+
+## Pure particles
+
+Particles with only one of two components are at the limit of the domain. With [`Grid2::pivots_at_start`], the first cells
+of a coordinate represent particles that have exactly nothing of it. Begin with a small cell, and continue with a
+logarithmic grid:
+
+```
+use pbelib::{Axis, Grid1, Grid2};
+
+let mut edges = vec![0.0];
+edges.extend(Grid1::logarithmic(1e-2, 50.0, 20)?.edges());
+let axis = Grid1::from_edges(edges)?;
+let grid = Grid2::new(axis.clone(), axis).pivots_at_start([true, true])?;
+let mut u0 = grid.pure_averages(Axis::X1, |x1| (-x1).exp())?;
+// Particles in this cell would have no mass
+u0[0] = 0.0;
+assert_eq!(grid.moment(&u0, [0.0, 1.0])?, 0.0);
+# Ok::<(), pbelib::Error>(())
+```
+
+Particles without any mass do not aggregate or break, but they are counted, so it is better to remove them. The
+[gallery](https://hugomvale.github.io/pbelib/gallery/two_components.html) has a complete example.
+
+## Number of cells and method
+
+- The time of aggregation is proportional to the square of the total number of cells. With 40x40 cells, a solution takes
+  about one second; with 80x80, more than 10 times longer. Start with 20x20 cells.
+- For aggregation, and for growth on grids with equal cells, try [`Method::Tsit45`]. It also conserves the amounts to
+  rounding, whereas [`Method::Bdf`] conserves them within the tolerance.
+- Growth on logarithmic grids with very small cells needs many steps. Use larger cells, or order 1, which is less accurate
+  but much faster.
+- If there is nucleation, the widths of adjacent cells should differ by less than a factor of 1.5.
+
+## Jacobian
+
+[`Pbe2::jacobian`] gives a [`SparseMatrix`] in compressed columns. With aggregation, almost all its elements are different
+from 0. For implicit solvers, use [`Pbe2::approximate_jacobian`], which is always sparse. It is the one of
+[`Pbe2::solve`].
+
 # Accuracy
 
 There are two independent errors, and the largest one decides:
@@ -330,6 +407,9 @@ There are two independent errors, and the largest one decides:
 
 [`Daughters`]: crate::terms::Daughters
 [`Daughters::invariant`]: crate::terms::Daughters::invariant
+[`Daughters2::discrete`]: crate::terms::Daughters2::discrete
+[`Daughters2::invariant`]: crate::terms::Daughters2::invariant
+[`Daughters2::same_composition`]: crate::terms::Daughters2::same_composition
 [`EnvironmentFunction`]: crate::EnvironmentFunction
 [`Error::Function`]: crate::Error::Function
 [`Flow`]: crate::terms::Flow
@@ -341,9 +421,14 @@ There are two independent errors, and the largest one decides:
 [`Grid1::linear`]: crate::Grid1::linear
 [`Grid1::logarithmic`]: crate::Grid1::logarithmic
 [`Grid1::moment`]: crate::Grid1::moment
+[`Grid2`]: crate::Grid2
+[`Grid2::pivots_at_start`]: crate::Grid2::pivots_at_start
 [`Growth`]: crate::terms::Growth
+[`Growth2`]: crate::terms::Growth2
 [`Growth::from_function`]: crate::terms::Growth::from_function
 [`Invariant`]: crate::function::Invariant
+[`kernels::sticking`]: crate::kernels::sticking
+[`kernels::total`]: crate::kernels::total
 [`Method::Bdf`]: crate::Method::Bdf
 [`Method::Tsit45`]: crate::Method::Tsit45
 [`Options`]: crate::Options
@@ -357,6 +442,9 @@ There are two independent errors, and the largest one decides:
 [`Pbe1::losses`]: crate::Pbe1::losses
 [`Pbe1::rhs`]: crate::Pbe1::rhs
 [`Pbe1::solve`]: crate::Pbe1::solve
+[`Pbe2::approximate_jacobian`]: crate::Pbe2::approximate_jacobian
+[`Pbe2::jacobian`]: crate::Pbe2::jacobian
+[`Pbe2::solve`]: crate::Pbe2::solve
 [`Problem`]: crate::Problem
 [`Problem::dydt`]: crate::Problem::dydt
 [`Problem::dydt_from_function`]: crate::Problem::dydt_from_function
@@ -368,4 +456,5 @@ There are two independent errors, and the largest one decides:
 [`Solution::losses`]: crate::Solution::losses
 [`Solution::statistics`]: crate::Solution::statistics
 [`Source`]: crate::terms::Source
+[`SparseMatrix`]: crate::SparseMatrix
 [`StopFunction`]: crate::StopFunction
