@@ -18,7 +18,7 @@ class Invariant:
     Parameters
     ----------
     function : callable
-        Function ``f(x)``, or ``f(x1, x2)`` for the aggregation frequency and the
+        Function ``f(x)``, or ``f(x, xp)`` for the aggregation frequency and the
         distribution of fragments. The arguments are arrays with the same shape. It must
         return an array with that shape, or a number.
 
@@ -142,7 +142,7 @@ def coordinate_function(
     name : str
         Name for the error messages.
     function : callable, Invariant or float
-        Function ``f(x, t, y)`` or ``f(x1, x2, t, y)``.
+        Function ``f(x, t, y)`` or ``f(x, xp, t, y)``.
 
     Returns
     -------

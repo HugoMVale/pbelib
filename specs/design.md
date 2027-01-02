@@ -123,7 +123,8 @@ let mut pbe = Pbe2::builder(grid)
 
 - **Functions**: one trait, `Function<const N: usize>` with `evaluate(&self, x: [&[f64]; N], t, y, out)`, replaces
   `RateFunction` and `PairFunction`. N is the number of arguments that are coordinates: 1 or 2 in 1D, 2 or 4 in 2D.
-- **Solver**: the code of `solve` uses the equation through a private trait, and `Solution` is generic over the grid.
+- **Solver**: the code of `solve` uses the equation through the private trait `Equation`, and `Solution<G>` is generic over the
+  grid. `Solution` without parameter is that of 1D.
 - **Growth**: the calculation of the fluxes of one line of cells is the same for 1D and 2D.
 - **Names**: the public types for two coordinates have the suffix 2, in both languages. One generic type was rejected,
   because `Aggregation::new(closure)` would be ambiguous in Rust.

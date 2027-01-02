@@ -1,13 +1,13 @@
 //! Functions of the user.
 
 use numpy::{PyArray1, PyReadonlyArray1};
-use pbelib::function::{PairFunction, RateFunction};
+use pbelib::function::Function;
 use pbelib::kernels;
 use pbelib::terms::{Aggregation, FlowFunction, FlowState};
 use pbelib::{EnvironmentFunction, Error, StopFunction};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
+use pyo3::types::{PyFloat, PyTuple};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -36,7 +36,7 @@ fn call_array<'py>(
 /// Function, and whether it does not depend on `t` or `y`. It always receives them.
 pub type RateSpec = (Py<PyAny>, bool);
 
-/// Function `f(x, t, y)` or `f(x1, x2, t, y)`.
+/// Function `f(x, t, y)` or `f(x, xp, t, y)`.
 pub struct Call {
     function: Py<PyAny>,
     invariant: bool,
@@ -51,29 +51,21 @@ impl From<RateSpec> for Call {
     }
 }
 
-impl RateFunction for Call {
-    fn evaluate(&self, x: &[f64], t: f64, y: &[f64], out: &mut [f64]) -> Result<()> {
+impl<const N: usize> Function<N> for Call {
+    fn evaluate(&self, x: [&[f64]; N], t: f64, y: &[f64], out: &mut [f64]) -> Result<()> {
         call(|py| {
-            let (x, y) = (PyArray1::from_slice(py, x), PyArray1::from_slice(py, y));
-            call_array(&self.function, |py| (x, t, y).into_pyobject(py), py, out)
-        })
-    }
-
-    fn is_invariant(&self) -> bool {
-        self.invariant
-    }
-}
-
-impl PairFunction for Call {
-    fn evaluate(&self, x1: &[f64], x2: &[f64], t: f64, y: &[f64], out: &mut [f64]) -> Result<()> {
-        call(|py| {
-            let [x1, x2, y] = [x1, x2, y].map(|v| PyArray1::from_slice(py, v));
-            call_array(
-                &self.function,
-                |py| (x1, x2, t, y).into_pyobject(py),
-                py,
-                out,
-            )
+            let arguments = |py| {
+                let array = |values| PyArray1::from_slice(py, values).into_any();
+                let time = PyFloat::new(py, t).into_any();
+                PyTuple::new(
+                    py,
+                    x.map(array)
+                        .into_iter()
+                        .chain([time, array(y)])
+                        .collect::<Vec<_>>(),
+                )
+            };
+            call_array(&self.function, arguments, py, out)
         })
     }
 

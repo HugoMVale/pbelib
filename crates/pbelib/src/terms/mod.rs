@@ -16,8 +16,8 @@ pub use growth::{Growth, GrowthRates, GrowthTerm};
 pub use source::{Source, SourceTerm};
 
 use crate::error::{Error, Result, check_finite};
-use crate::function::RateFunction;
-use crate::grid::{Grid1, average};
+use crate::function::Function;
+use crate::grid::{AVERAGE_POINTS, Grid1, average};
 
 /// What happens to particles that are formed outside the domain of the grid, or grow out of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -172,14 +172,14 @@ impl Validity {
 
 /// Function of the user that is evaluated at given values of `x`, and its last results.
 struct Stored {
-    function: Box<dyn RateFunction>,
+    function: Box<dyn Function<1>>,
     validity: Validity,
     x: Vec<f64>,
     values: Vec<f64>,
 }
 
 impl Stored {
-    fn new(function: Box<dyn RateFunction>, x: &[f64]) -> Self {
+    fn new(function: Box<dyn Function<1>>, x: &[f64]) -> Self {
         Self {
             validity: Validity::new(function.is_invariant()),
             function,
@@ -195,7 +195,7 @@ impl Stored {
         check: impl FnOnce(&mut [f64]) -> Result<()>,
     ) -> Result<&[f64]> {
         self.validity.update(t, y, || {
-            self.function.evaluate(&self.x, t, y, &mut self.values)?;
+            self.function.evaluate([&self.x], t, y, &mut self.values)?;
             check(&mut self.values)
         })?;
         Ok(&self.values)
@@ -214,7 +214,7 @@ struct Averages {
 
 impl Averages {
     /// Prepare the averages. If the function is invariant, they are computed now.
-    fn new(name: &'static str, function: Box<dyn RateFunction>, grid: &Grid1) -> Result<Self> {
+    fn new(name: &'static str, function: Box<dyn Function<1>>, grid: &Grid1) -> Result<Self> {
         let (x, weights) = grid.average_points();
         let invariant = function.is_invariant();
         let mut averages = Self {
@@ -233,7 +233,7 @@ impl Averages {
         let (name, weights, averages) = (self.name, &self.weights, &mut self.values);
         self.points.update(t, y, |values| {
             check_finite(name, values)?;
-            *averages = average(weights, values)?;
+            *averages = average(weights, values, AVERAGE_POINTS)?;
             Ok(())
         })?;
         Ok(&self.values)
@@ -259,25 +259,6 @@ pub struct Losses {
     pub lower: f64,
     /// Number of particles that reach the upper limit of the grid by growth.
     pub upper: f64,
-}
-
-impl Losses {
-    #[cfg(feature = "solver")]
-    pub(crate) const LEN: usize = 3;
-
-    #[cfg(feature = "solver")]
-    pub(crate) fn to_array(self) -> [f64; Self::LEN] {
-        [self.moment, self.lower, self.upper]
-    }
-
-    #[cfg(feature = "solver")]
-    pub(crate) fn from_slice(values: &[f64]) -> Self {
-        Self {
-            moment: values[0],
-            lower: values[1],
-            upper: values[2],
-        }
-    }
 }
 
 /// Matrix of derivatives, stored by rows. The rate of `u[i]` is in row `i`, and `u[j]` in column `j`.

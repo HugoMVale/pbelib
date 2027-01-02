@@ -88,28 +88,29 @@ once, when the equation is built. The functions of [`kernels`](crate::kernels) a
 use pbelib::function::Invariant;
 use pbelib::terms::{Aggregation, Breakage, Daughters};
 
-let aggregation = Aggregation::from_kernel(Invariant(|x1: f64, x2: f64| (x1 * x2).sqrt()));
+let aggregation = Aggregation::from_kernel(Invariant(|x: f64, xp: f64| (x * xp).sqrt()));
 let breakage = Breakage::from_function(Invariant(|x: f64| x.powi(2)), Daughters::equal(2));
 ```
 
 ## Functions for whole arrays, and functions that fail
 
-Each term also has a constructor for the traits [`RateFunction`] or [`PairFunction`], such as
-[`Growth::from_function`]. Implement the trait if
+Each term also has a constructor for the trait [`Function<N>`](crate::function::Function), such as
+[`Growth::from_function`]. `N` is the number of values of the internal coordinate that the function needs: 1, or 2 for the
+aggregation frequency and the distribution of fragments. Implement the trait if
 
 - the function is faster for many values at once, for example because a part does not depend on `x`;
 - it can fail. The error reaches the caller as [`Error::Function`].
 
 ```
-use pbelib::function::RateFunction;
+use pbelib::function::Function;
 use pbelib::terms::Growth;
 use pbelib::{Error, Grid1, Pbe1, Result};
 
 /// Growth rate with a temperature that must be in the range of the correlation.
 struct Arrhenius;
 
-impl RateFunction for Arrhenius {
-    fn evaluate(&self, _x: &[f64], _t: f64, y: &[f64], out: &mut [f64]) -> Result<()> {
+impl Function<1> for Arrhenius {
+    fn evaluate(&self, _x: [&[f64]; 1], _t: f64, y: &[f64], out: &mut [f64]) -> Result<()> {
         let temperature = y[0];
         if !(273.0..373.0).contains(&temperature) {
             return Err(Error::Function(format!("no data for {temperature} K").into()));
@@ -350,7 +351,6 @@ There are two independent errors, and the largest one decides:
 [`Options::atol_y`]: crate::Options::atol_y
 [`Options::rtol`]: crate::Options::rtol
 [`OutOfDomain::Move`]: crate::terms::OutOfDomain::Move
-[`PairFunction`]: crate::function::PairFunction
 [`Pbe1`]: crate::Pbe1
 [`Pbe1::grid`]: crate::Pbe1::grid
 [`Pbe1::jacobian`]: crate::Pbe1::jacobian
@@ -364,7 +364,6 @@ There are two independent errors, and the largest one decides:
 [`Problem::stop_when_function`]: crate::Problem::stop_when_function
 [`Problem::times`]: crate::Problem::times
 [`Problem::y0`]: crate::Problem::y0
-[`RateFunction`]: crate::function::RateFunction
 [`Solution`]: crate::Solution
 [`Solution::losses`]: crate::Solution::losses
 [`Solution::statistics`]: crate::Solution::statistics

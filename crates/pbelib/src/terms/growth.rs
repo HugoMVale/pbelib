@@ -4,7 +4,7 @@ use std::fmt;
 
 use super::{Jacobian, LOSS_LOWER, LOSS_UPPER, Losses, OutOfDomain, Stored, check_not_negative};
 use crate::error::{Error, Result, check_len};
-use crate::function::{Pointwise, RateFunction};
+use crate::function::{Function, Pointwise};
 use crate::grid::Grid1;
 use crate::scalar::{Dual, Scalar};
 use crate::weno::{WINDOW, Weno, window_index};
@@ -55,8 +55,8 @@ use crate::weno::{WINDOW, Weno, window_index};
 /// # Ok::<(), pbelib::Error>(())
 /// ```
 pub struct Growth {
-    rate: Box<dyn RateFunction>,
-    nucleation: Option<Box<dyn RateFunction>>,
+    rate: Box<dyn Function<1>>,
+    nucleation: Option<Box<dyn Function<1>>>,
     order: usize,
     out_of_domain: OutOfDomain,
 }
@@ -68,9 +68,9 @@ impl Growth {
         Self::from_function(Pointwise(rate))
     }
 
-    /// Define growth with any [`RateFunction`] for the rate.
+    /// Define growth with any [`Function`] for the rate.
     #[must_use]
-    pub fn from_function(rate: impl RateFunction + 'static) -> Self {
+    pub fn from_function(rate: impl Function<1> + 'static) -> Self {
         Self {
             rate: Box::new(rate),
             nucleation: None,
@@ -87,10 +87,10 @@ impl Growth {
         self.nucleation_from_function(Pointwise(move |_: f64, t: f64, y: &[f64]| rate(t, y)))
     }
 
-    /// Set the nucleation rate with any [`RateFunction`]. It is evaluated at the lower limit of the grid.
+    /// Set the nucleation rate with any [`Function`]. It is evaluated at the lower limit of the grid.
     /// Negative values are an error if the function is invariant.
     #[must_use]
-    pub fn nucleation_from_function(mut self, rate: impl RateFunction + 'static) -> Self {
+    pub fn nucleation_from_function(mut self, rate: impl Function<1> + 'static) -> Self {
         self.nucleation = Some(Box::new(rate));
         self
     }

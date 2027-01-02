@@ -4,7 +4,7 @@ use std::fmt;
 
 use super::Averages;
 use crate::error::Result;
-use crate::function::{Pointwise, RateFunction};
+use crate::function::{Function, Pointwise};
 use crate::grid::Grid1;
 
 /// Source of particles that does not depend on their number density.
@@ -32,7 +32,7 @@ use crate::grid::Grid1;
 /// assert!((grid.moment(rate, 0.0)? - 2.0).abs() < 1e-3);
 /// # Ok::<(), pbelib::Error>(())
 /// ```
-pub struct Source(Box<dyn RateFunction>);
+pub struct Source(Box<dyn Function<1>>);
 
 impl Source {
     /// Define a source with a closure for the rate, `s(x, t, y)`.
@@ -41,9 +41,9 @@ impl Source {
         Self::from_function(Pointwise(rate))
     }
 
-    /// Define a source with any [`RateFunction`] for the rate.
+    /// Define a source with any [`Function`] for the rate.
     #[must_use]
-    pub fn from_function(rate: impl RateFunction + 'static) -> Self {
+    pub fn from_function(rate: impl Function<1> + 'static) -> Self {
         Self(Box::new(rate))
     }
 

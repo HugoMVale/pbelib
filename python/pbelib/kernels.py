@@ -13,17 +13,17 @@ from numpy.typing import ArrayLike
 __all__ = ["Kernel", "brownian", "constant", "product", "shear", "sum"]
 
 
-def _brownian(x1, x2):
-    r1, r2 = np.cbrt(x1), np.cbrt(x2)
+def _brownian(x, xp):
+    r1, r2 = np.cbrt(x), np.cbrt(xp)
     return (r1 + r2) * (1 / r1 + 1 / r2)
 
 
 _FUNCTIONS: dict[str, Callable] = {
-    "constant": lambda x1, x2: np.ones(np.broadcast(x1, x2).shape),
-    "sum": lambda x1, x2: x1 + x2,
-    "product": lambda x1, x2: x1 * x2,
+    "constant": lambda x, xp: np.ones(np.broadcast(x, xp).shape),
+    "sum": lambda x, xp: x + xp,
+    "product": lambda x, xp: x * xp,
     "brownian": _brownian,
-    "shear": lambda x1, x2: (np.cbrt(x1) + np.cbrt(x2)) ** 3,
+    "shear": lambda x, xp: (np.cbrt(x) + np.cbrt(xp)) ** 3,
 }
 
 
@@ -42,12 +42,12 @@ class Kernel:
     name: str
     coefficient: float
 
-    def __call__(self, x1: ArrayLike, x2: ArrayLike) -> np.ndarray:
+    def __call__(self, x: ArrayLike, xp: ArrayLike) -> np.ndarray:
         """Evaluate the frequency.
 
         Parameters
         ----------
-        x1, x2 : array_like
+        x, xp : array_like
             Internal coordinates of both particles.
 
         Returns
@@ -55,8 +55,8 @@ class Kernel:
         ndarray
             Frequency.
         """
-        x1, x2 = np.asarray(x1, dtype=np.float64), np.asarray(x2, dtype=np.float64)
-        return np.asarray(self.coefficient * _FUNCTIONS[self.name](x1, x2))
+        x, xp = np.asarray(x, dtype=np.float64), np.asarray(xp, dtype=np.float64)
+        return np.asarray(self.coefficient * _FUNCTIONS[self.name](x, xp))
 
 
 def constant(a0: float) -> Kernel:
@@ -76,7 +76,7 @@ def constant(a0: float) -> Kernel:
 
 
 def sum(a1: float) -> Kernel:  # noqa: A001
-    """Sum frequency, ``a = a1 * (x1 + x2)``.
+    """Sum frequency, ``a = a1 * (x + xp)``.
 
     Parameters
     ----------
@@ -92,7 +92,7 @@ def sum(a1: float) -> Kernel:  # noqa: A001
 
 
 def product(a2: float) -> Kernel:
-    """Product frequency, ``a = a2 * x1 * x2``.
+    """Product frequency, ``a = a2 * x * xp``.
 
     With this frequency, a particle of infinite size appears after a finite time
     (gelation). From then on, mass leaves any finite grid.
@@ -113,7 +113,7 @@ def product(a2: float) -> Kernel:
 def brownian(a0: float) -> Kernel:
     """Frequency for Brownian motion in the continuum regime, where `x` is the volume.
 
-    ``a = a0 * (x1**(1/3) + x2**(1/3)) * (x1**(-1/3) + x2**(-1/3))``
+    ``a = a0 * (x**(1/3) + xp**(1/3)) * (x**(-1/3) + xp**(-1/3))``
 
     Parameters
     ----------
@@ -131,7 +131,7 @@ def brownian(a0: float) -> Kernel:
 def shear(a1: float) -> Kernel:
     """Frequency for shear flow, where `x` is the volume.
 
-    ``a = a1 * (x1**(1/3) + x2**(1/3))**3``
+    ``a = a1 * (x**(1/3) + xp**(1/3))**3``
 
     Parameters
     ----------
