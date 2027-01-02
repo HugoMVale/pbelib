@@ -141,11 +141,9 @@ fn fragments_below_the_pivots() {
     // (1.2, 1.25) becomes 0.8 particles (1.5, 1.5625); (2.3, 1.25) becomes 5/6 particles (2.76, 1.5)
     let (birth, loss) = rates(OutOfDomain::Discard, [1.2 / 3.5, 0.5]);
     assert!(loss.iter().all(|loss| loss.abs() < 1e-15));
-    let (first, second) = (0.8 * 0.0625, 0.74 * 5.0 / 6.0 + 0.8 * 0.9375);
-    assert_close(birth[1], first, 1e-12);
-    let second = second - 0.8 * 0.9375;
-    assert_close(birth[3], second, 1e-12);
     assert_close(birth[0], 0.8 * 0.9375, 1e-12);
+    assert_close(birth[1], 0.8 * 0.0625, 1e-12);
+    assert_close(birth[3], 0.74 * 5.0 / 6.0, 1e-12);
     assert_close(birth[6], 0.26 * 5.0 / 6.0, 1e-12);
 
     // (0.7, 1.25) is below the grid, and (2.8, 1.25) inside

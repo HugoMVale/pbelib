@@ -5,9 +5,7 @@
 
 mod common;
 
-use std::cell::Cell;
-
-use common::{assert_close, integrate};
+use common::{assert_close, integrate, integrate_in_time};
 use pbelib::terms::{
     Aggregation2, Breakage2, Daughters, Daughters2, Flow2, FlowState, Growth2, OutOfDomain, Source2,
 };
@@ -248,19 +246,12 @@ fn all_terms() {
     let mut pbe = build();
     let mut state = u0.clone();
     state.extend(y0);
-    let time = Cell::new(0.0);
-    let stages = Cell::new(0_usize);
-    let nsteps = 500;
-    let expected = integrate(state, 2.0, nsteps, |state| {
-        // Times of the stages of the Runge-Kutta method
-        let (step, stage) = (stages.get() / 4, stages.get() % 4);
-        time.set(2.0 / nsteps as f64 * (step as f64 + [0.0, 0.5, 0.5, 1.0][stage]));
-        stages.set(stages.get() + 1);
+    let expected = integrate_in_time(state, 2.0, 500, |t, state| {
         let (u, y) = state.split_at(n);
         let mut rates = vec![0.0; n + 2];
         let (dudt, dydt) = rates.split_at_mut(n);
-        pbe.rhs(time.get(), u, y, dudt).unwrap();
-        environment(time.get(), u, y, dydt);
+        pbe.rhs(t, u, y, dudt).unwrap();
+        environment(t, u, y, dydt);
         rates
     });
 

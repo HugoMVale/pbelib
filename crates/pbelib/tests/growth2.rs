@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{Random, assert_close, integrate};
+use common::{Random, assert_all_close, assert_close, integrate};
 use pbelib::function::Invariant;
 use pbelib::terms::{Growth, Growth2, GrowthRates2, GrowthTerm2, OutOfDomain};
 use pbelib::{Error, Grid1, Grid2};
@@ -26,15 +26,6 @@ fn leaving(rates: &GrowthRates2, [n1, n2]: [usize; 2]) -> [f64; 4] {
         -at(0),
         at(n2),
     ]
-}
-
-#[track_caller]
-fn assert_all_close(a: &[f64], b: &[f64], rtol: f64) {
-    assert_eq!(a.len(), b.len());
-    let largest = b.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    for (a, b) in a.iter().zip(b) {
-        assert!((a - b).abs() <= rtol * largest, "{a} != {b}");
-    }
 }
 
 /// The number of particles changes only at the limits and by nucleation, for any grid, order and rates.

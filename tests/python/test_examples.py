@@ -1,6 +1,7 @@
 """Tests of the examples in the documentation."""
 
 import doctest
+import functools
 import importlib
 import runpy
 import warnings
@@ -71,6 +72,7 @@ def test_readme_rust():
     assert not any(line.startswith("# ") for line in example.splitlines())
 
 
+@functools.cache
 def run(name: str) -> dict[str, Any]:
     """Run a script of the examples, and return its variables."""
     # Matplotlib warns that it cannot show the figure, and old versions about dependencies

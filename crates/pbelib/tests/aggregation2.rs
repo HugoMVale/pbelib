@@ -73,7 +73,7 @@ fn conservation() {
     }
 }
 
-/// A particle above the last pivot keeps its composition, unlike in `FixedPivot2D`.
+/// A particle above the last pivot is replaced by more particles of the same composition at the end of the grid.
 #[test]
 fn particles_at_the_end_of_the_grid() {
     // Pivots 1, 3 and 5

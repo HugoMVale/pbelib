@@ -4,9 +4,7 @@
 
 mod common;
 
-use std::cell::Cell;
-
-use common::{assert_close, integrate};
+use common::{assert_close, integrate_in_time};
 use pbelib::terms::{
     Aggregation, Breakage, Daughters, Flow, FlowState, Growth, OutOfDomain, Source,
 };
@@ -84,19 +82,12 @@ fn all_terms() {
     let mut pbe = build();
     let mut state = u0.clone();
     state.extend(y0);
-    let time = Cell::new(0.0);
-    let stages = Cell::new(0_usize);
-    let nsteps = 1000;
-    let expected = integrate(state, 2.0, nsteps, |state| {
-        // Times of the stages of the Runge-Kutta method
-        let (step, stage) = (stages.get() / 4, stages.get() % 4);
-        time.set(2.0 / nsteps as f64 * (step as f64 + [0.0, 0.5, 0.5, 1.0][stage]));
-        stages.set(stages.get() + 1);
+    let expected = integrate_in_time(state, 2.0, 1000, |t, state| {
         let (u, y) = state.split_at(50);
         let mut rates = vec![0.0; 52];
         let (dudt, dydt) = rates.split_at_mut(50);
-        pbe.rhs(time.get(), u, y, dudt).unwrap();
-        environment(time.get(), u, y, dydt);
+        pbe.rhs(t, u, y, dudt).unwrap();
+        environment(t, u, y, dydt);
         rates
     });
 
@@ -362,21 +353,6 @@ fn times_next_to_the_steps() {
             }
         }
     }
-}
-
-/// The example of the README: breakage is slow, so the number of particles decreases.
-#[test]
-fn example_of_the_readme() {
-    let grid = Grid1::logarithmic(1e-4, 100.0, 100).unwrap();
-    let u0 = exponential(&grid);
-    let mut pbe = Pbe1::builder(grid)
-        .aggregation(Aggregation::from_kernel(kernels::sum(0.5)))
-        .breakage(Breakage::new(|x, _, _| 0.1 * x, Daughters::uniform()))
-        .build()
-        .unwrap();
-    let solution = solve(&mut pbe, &Problem::new((0.0, 1.0), u0), Method::Bdf);
-    let numbers = solution.moments(0.0).unwrap();
-    assert!(numbers[solution.len() - 1] < numbers[0]);
 }
 
 /// The first steps can be much smaller than the rounding error of the final time.

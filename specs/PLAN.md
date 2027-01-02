@@ -4,7 +4,7 @@ This file is the single place where progress is tracked. The design is in [desig
 
 **Current state:** version 0.1.0 is published. Version 0.2.0, which adds
 [two internal coordinates](design.md#two-internal-coordinates) (milestones M13 to M21), is finished and merged, but not published yet.
-Only the workflow *Release* is missing, which Hugo starts.
+An audit of the whole project (M22, M23) comes before the publication. Then, Hugo starts the workflow *Release*.
 
 ## How it works
 
@@ -45,7 +45,9 @@ Only the workflow *Release* is missing, which Hugo starts.
 | M19 Python for 2D | M18 | done |
 | M20 Documentation for 2D | M19 | done |
 | M20b Threads for aggregation in 2D | M20 | done |
-| M21 Release 0.2.0 | M20b | merged, to be published |
+| M21 Release 0.2.0 | M20b, and M23 to publish | merged, to be published |
+| M22 Audit: corrections | M20b | done |
+| M23 Audit: less duplication | M22 | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -391,6 +393,28 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 - About 49,000 random problems in 2D, with random grids, pivots at 0, moments and rules: both amounts or the number of particles are
   conserved to rounding including losses, exchanging the coordinates gives the same result, and the Jacobian is that of finite differences.
   The Jacobian was compared for aggregation and breakage only; that of growth is checked by the tests of M17.
+
+## M22 Audit: corrections
+
+- [x] Review of all code, tests, documentation, examples, benchmarks and CI
+- [x] Correct wrong statements and comments
+- [x] `Pbe1` in Python has a clear error if its grid is not a `Grid1`
+- [x] Remove tests that add no value, and share the helpers of the tests
+
+**Done when** all corrections are merged.
+
+**Notes**
+
+- No errors were found in the numerical methods.
+- The test of Ctrl-C never ended if the tests were started in the background by a script, because such processes ignore the signal.
+
+## M23 Audit: less duplication
+
+- [ ] Use `Stored` for all functions that are evaluated at given points, and one type for the nucleation rate
+- [ ] One place for the order of the losses, for the names of the kernels, and for small helpers
+- [ ] Measure the time of the finite differences of `dydt`
+
+**Done when** the results and the speed are the same as before.
 
 ## Decision log
 

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Random, assert_close};
+use common::{Random, assert_all_close, assert_close};
 use pbelib::function::Invariant;
 use pbelib::terms::{
     Aggregation2, Breakage2, Daughters, Daughters2, Flow, Flow2, FlowFunction, FlowState, Growth,
@@ -63,15 +63,6 @@ fn product(a: &SparseMatrix, x: &[f64]) -> Vec<f64> {
         }
     }
     product
-}
-
-#[track_caller]
-fn assert_all_close(actual: &[f64], expected: &[f64], rtol: f64) {
-    assert_eq!(actual.len(), expected.len());
-    let largest = expected.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    for (i, (a, e)) in actual.iter().zip(expected).enumerate() {
-        assert!((a - e).abs() <= rtol * largest, "{i}: {a} != {e}");
-    }
 }
 
 /// The right-hand side is the sum of the terms, also if some are given twice.
@@ -442,7 +433,6 @@ fn errors() {
     }
 }
 
-/// Without terms, nothing happens.
 /// Threads change the time, but not a single bit of the results.
 #[test]
 fn threads() {
@@ -474,6 +464,7 @@ fn threads() {
     ));
 }
 
+/// Without terms, nothing happens.
 #[test]
 fn without_terms() {
     let axis = Grid1::linear(0.0, 1.0, 3).unwrap();

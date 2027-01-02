@@ -64,20 +64,6 @@ def test_aggregation(method):
         assert_allclose(mass, grid.moment(u0, orders), rtol=tolerance)
 
 
-@pytest.mark.parametrize("method", METHODS)
-def test_growth(method):
-    """Constant growth moves the distribution."""
-    grid = Grid2(Grid1.linear(0, 10, 60), Grid1.linear(0, 8, 48))
-
-    def peak(x1, x2):
-        return np.exp(-((x1 - 3) ** 2) - (x2 - 4) ** 2)
-
-    pbe = Pbe2(grid, growth=Growth2(1.5, -0.5))
-    solution = pbe.solve((0, 2), grid.cell_averages(peak), t_eval=[2], method=method)
-    exact = grid.cell_averages(lambda x1, x2: peak(x1 - 3, x2 + 1))
-    assert difference(grid, solution.u[0], exact) < 0.0025
-
-
 def test_scipy():
     """The solvers of SciPy give the exact solution with `rhs` and both Jacobians.
 

@@ -11,8 +11,9 @@ use crate::grid::Grid1;
 
 /// Aggregation of particles.
 ///
-/// Two particles `x` and `x'` form a particle with the volume `x^m + x'^m`. The conserved moment `m` is 1 (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter. For
-/// `m = 1`, the rate of change of the number density `u` is
+/// Two particles `x` and `x'` form a particle with the volume `x^m + x'^m`. The conserved moment `m` is 1
+/// (default) if the internal coordinate is a mass or a volume, and 3 if it is a diameter. For `m = 1`, the
+/// rate of change of the number density `u` is
 ///
 /// ```text
 /// du/dt = 1/2 ∫(0,x) a(x-x', x') u(x-x') u(x') dx' - u(x) ∫(0,∞) a(x, x') u(x') dx'

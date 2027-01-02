@@ -149,6 +149,8 @@ class Pbe1:
         source: Source | Sequence[Source] | None = None,
         flow: Flow | None = None,
     ):
+        if not isinstance(grid, Grid1):
+            raise TypeError(f"expected Grid1, not {type(grid).__name__}")
         self._grid = grid
         definition = (
             grid._native,

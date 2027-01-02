@@ -12,6 +12,7 @@ from pbelib import (
     Daughters,
     Flow,
     Grid1,
+    Grid2,
     Growth,
     Invariant,
     Pbe1,
@@ -293,6 +294,10 @@ def test_invalid_arguments():
     grid = Grid1.linear(0, 1, 3)
     with pytest.raises(TypeError, match="breakage frequency must be a function or"):
         Pbe1(grid, breakage=Breakage("x", Daughters.uniform()))  # type: ignore
+    with pytest.raises(TypeError, match="expected Grid1, not Grid2"):
+        Pbe1(Grid2(grid, grid))  # type: ignore
+    with pytest.raises(TypeError, match="expected Grid1, not list"):
+        Pbe1([0, 1])  # type: ignore
     with pytest.raises(TypeError, match="expected Growth, not Source"):
         Pbe1(grid, growth=Source(1))  # type: ignore
     with pytest.raises(TypeError, match="expected one Flow, not list"):

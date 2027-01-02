@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Random, assert_close, integrate, solve_linear};
+use common::{Random, assert_all_close, assert_close, integrate, solve_linear};
 use pbelib::function::Invariant;
 use pbelib::terms::{
     Aggregation, Breakage, Daughters, Flow, FlowFunction, FlowState, Growth, OutOfDomain, Source,
@@ -52,15 +52,6 @@ fn product(a: &[f64], x: &[f64]) -> Vec<f64> {
     a.chunks(x.len())
         .map(|row| row.iter().zip(x).map(|(a, x)| a * x).sum())
         .collect()
-}
-
-#[track_caller]
-fn assert_all_close(actual: &[f64], expected: &[f64], rtol: f64) {
-    assert_eq!(actual.len(), expected.len());
-    let largest = expected.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    for (i, (a, e)) in actual.iter().zip(expected).enumerate() {
-        assert!((a - e).abs() <= rtol * largest, "{i}: {a} != {e}");
-    }
 }
 
 /// The right-hand side is the sum of the terms, also if some are given twice.

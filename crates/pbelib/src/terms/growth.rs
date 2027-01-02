@@ -25,8 +25,8 @@ use crate::weno::{WINDOW, Weno, window_index};
 /// The fluxes `g u` are computed at the edges of the cells, with the density `u` of the side from which
 /// the particles come. That density is obtained from the cell averages by a WENO reconstruction of order
 /// 5 ([Shu, 1998](https://doi.org/10.1007/BFb0096355)), which has only
-/// small oscillations next to discontinuities. The order is lower on irregular grids, and in the 2 cells next to each limit
-/// of the grid. A limiter prevents oscillations in those cells.
+/// small oscillations next to discontinuities. The order is lower on irregular grids, and in the 2 cells
+/// next to each limit of the grid. A limiter prevents oscillations in those cells.
 ///
 /// # Limits of the grid
 ///
