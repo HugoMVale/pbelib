@@ -391,8 +391,9 @@ impl Pbe2 {
         growth: Vec<(RateSpec, RateSpec, Option<RateSpec>, i64, bool)>,
         source: Vec<RateSpec>,
         flow: Option<(Py<PyAny>, Option<RateSpec>)>,
+        threads: i64,
     ) -> PyResult<Self> {
-        let mut builder = pbelib::Pbe2::builder(grid.0.clone());
+        let mut builder = pbelib::Pbe2::builder(grid.0.clone()).threads(count(threads));
         for (frequency, moments, keep) in aggregation {
             let term = frequency.aggregation()?;
             builder = builder.aggregation(term.moments(moments).out_of_domain(rule(keep)));

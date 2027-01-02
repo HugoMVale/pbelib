@@ -84,6 +84,7 @@ impl Pbe2 {
             growth: Vec::new(),
             source: Vec::new(),
             flow: Vec::new(),
+            threads: 1,
         }
     }
 
@@ -311,9 +312,23 @@ pub struct Pbe2Builder {
     growth: Vec<Growth2>,
     source: Vec<Source2>,
     flow: Vec<Flow2>,
+    threads: usize,
 }
 
 impl Pbe2Builder {
+    /// Set the number of threads for aggregation (default: 1).
+    ///
+    /// Aggregation needs most of the time, because all pairs of cells are added. With 40x40 cells or
+    /// more, this sum is about 4 times faster with 6 threads on 6 cores. The results do not depend on the
+    /// number of threads. More threads than cores of the processor are not useful, and neither are several
+    /// threads if many equations are solved at the same time.
+    ///
+    /// The other terms, and the functions of the user, always use the thread of the caller.
+    pub fn threads(mut self, threads: usize) -> Self {
+        self.threads = threads;
+        self
+    }
+
     /// Add aggregation.
     pub fn aggregation(mut self, term: Aggregation2) -> Self {
         self.aggregation.push(term);
@@ -360,9 +375,17 @@ impl Pbe2Builder {
             return Err(Error::invalid("flow", "there can be only one flow term"));
         }
 
+        if self.threads == 0 {
+            return Err(Error::invalid("threads", "there must be at least 1"));
+        }
+
         let grid = &self.grid;
         Ok(Pbe2 {
-            aggregation: collect(self.aggregation, |term| term.on(grid))?,
+            aggregation: collect(self.aggregation, |term| {
+                let mut term = term.on(grid)?;
+                term.set_threads(self.threads);
+                Ok(term)
+            })?,
             breakage: collect(self.breakage, |term| term.on(grid))?,
             growth: collect(self.growth, |term| term.on(grid))?,
             source: collect(self.source, |term| term.on(grid))?,

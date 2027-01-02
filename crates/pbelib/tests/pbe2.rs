@@ -443,6 +443,37 @@ fn errors() {
 }
 
 /// Without terms, nothing happens.
+/// Threads change the time, but not a single bit of the results.
+#[test]
+fn threads() {
+    let results = [1, 3].map(|threads| {
+        let axis = Grid1::geometric(0.0, 10.0, 1.2, 12).unwrap();
+        let grid = Grid2::new(axis.clone(), axis);
+        let u = grid.cell_averages(|x1, x2| (-x1 - x2).exp()).unwrap();
+        let mut pbe = all_terms(grid, 5, OutOfDomain::Discard)
+            .threads(threads)
+            .build()
+            .unwrap();
+        (
+            rhs(&mut pbe, 1.0, &u, &[1.0, 1.0]),
+            pbe.losses(1.0, &u, &[1.0, 1.0]).unwrap(),
+        )
+    });
+    assert_eq!(results[0], results[1]);
+
+    let axis = Grid1::linear(0.0, 1.0, 2).unwrap();
+    let result = Pbe2::builder(Grid2::new(axis.clone(), axis))
+        .threads(0)
+        .build();
+    assert!(matches!(
+        result,
+        Err(Error::InvalidArgument {
+            name: "threads",
+            ..
+        })
+    ));
+}
+
 #[test]
 fn without_terms() {
     let axis = Grid1::linear(0.0, 1.0, 3).unwrap();

@@ -121,6 +121,12 @@ class Pbe2:
         Source of particles.
     flow : Flow2, optional
         Inflow, outflow and change of volume.
+    threads : int, default 1
+        Number of threads for aggregation, which needs most of the time. With 40x40 cells
+        or more, it is about 4 times faster with 6 threads on 6 cores. The results do not
+        depend on this number. More threads than cores are not useful, and neither are
+        several threads if many equations are solved at the same time. Functions are
+        always evaluated by one thread.
 
     Notes
     -----
@@ -159,6 +165,7 @@ class Pbe2:
         growth: Growth2 | Sequence[Growth2] | None = None,
         source: Source2 | Sequence[Source2] | None = None,
         flow: Flow2 | None = None,
+        threads: int = 1,
     ):
         if not isinstance(grid, Grid2):
             raise TypeError(f"expected Grid2, not {type(grid).__name__}")
@@ -170,6 +177,7 @@ class Pbe2:
             native_terms(growth, Growth2),
             native_terms(source, Source2),
             native_flow(flow, Flow2),
+            threads,
         )
         self._pool = Pool(lambda: _core.Pbe2(*definition))
 

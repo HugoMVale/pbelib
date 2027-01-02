@@ -186,6 +186,35 @@ def test_stop(method):
     assert empty.losses.upper.shape == (0, 2)
 
 
+def test_threads_option():
+    """The number of threads does not change the results, and exceptions still work."""
+    axis = Grid1.geometric(0, 20, 1.3, 12)
+    grid = Grid2(axis, axis)
+    u0 = exponential(grid)
+
+    def frequency(x1, x2, xp1, xp2, t, y):
+        return y[0] * (x1 + xp1) + x2 + xp2
+
+    solutions = [
+        Pbe2(grid, aggregation=Aggregation2(frequency), threads=threads).solve(
+            (0, 1), u0, y0=[1.0], dydt=lambda t, u, y: -y
+        )
+        for threads in (1, 4)
+    ]
+    assert_array_equal(solutions[0].u, solutions[1].u)
+    error = RuntimeError("mine")
+
+    def fail(*arguments):
+        raise error
+
+    with pytest.raises(RuntimeError) as info:
+        Pbe2(grid, aggregation=Aggregation2(fail), threads=4).solve((0, 1), u0)
+    assert info.value is error
+    for threads in (0, -1):
+        with pytest.raises(ValueError, match="threads"):
+            Pbe2(grid, threads=threads)
+
+
 @pytest.mark.parametrize("name", ["dydt", "stop", "rate"])
 def test_exceptions(name: str):
     """The exceptions of functions are not changed, also during the integration."""
