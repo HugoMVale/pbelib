@@ -403,6 +403,42 @@ fn pure_particles() {
     }
 }
 
+/// A negligible number of particles with both components, or with the second one, does not change the
+/// tolerances, so the number of steps is the same.
+#[test]
+fn traces() {
+    let axis = Grid1::geometric(0.0, 50.0, 1.2, 12).unwrap();
+    let grid = square(axis).pivots_at_start([true, true]).unwrap();
+    let pure = |axis| grid.pure_averages(axis, |x| (-x).exp()).unwrap();
+    let one: Vec<f64> = pure(Axis::X1);
+    let both: Vec<f64> = (one.iter().zip(pure(Axis::X2)))
+        .map(|(a, b)| a + b)
+        .collect();
+    let mut pbe = Pbe2::builder(grid.clone())
+        .aggregation(Aggregation2::from_kernel(kernels::total(
+            kernels::constant(1.0),
+        )))
+        .build()
+        .unwrap();
+    for method in METHODS {
+        for u0 in [&one, &both] {
+            let mut solve = |trace: f64| {
+                let mut u0 = u0.clone();
+                u0[5 * 12 + 5] = trace;
+                let problem = Problem::new((0.0, 2.0), u0).times([2.0]);
+                solve(&mut pbe, &problem, method)
+            };
+            let expected = solve(0.0);
+            for trace in [1e-20, 1e-100, 1e-200, 1e-300] {
+                let solution = solve(trace);
+                let (steps, usual) = (solution.statistics().steps, expected.statistics().steps);
+                assert!(steps < usual + 10, "{method:?}, {trace}: {steps}, {usual}");
+                assert!(difference(&grid, solution.u(0), expected.u(0)) < 1e-5);
+            }
+        }
+    }
+}
+
 /// From an empty system, the tolerances follow from the rates of formation.
 #[test]
 fn without_initial_particles() {

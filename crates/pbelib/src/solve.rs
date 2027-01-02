@@ -276,7 +276,7 @@ impl Options {
     /// Set the absolute tolerance for `u`, in the units of the number density.
     ///
     /// By default, there is a different value for each cell. It is the density for which the number of
-    /// particles in the cell, and the moments up to order 3, are a fraction `rtol/1000` of the
+    /// particles in the cell, and the moments of order 1, 2 and 3 of each coordinate, are a fraction `rtol/1000` of the
     /// initial total. If there are no particles at the initial time, their rates of formation are used
     /// instead.
     #[must_use]
@@ -931,7 +931,12 @@ impl Equation for Pbe2 {
         })
     }
 
-    /// The density for which the smallest of the moments of the cell, up to order 3, is the total one.
+    /// The density for which the smallest of the moments of order 0 to 3 of both coordinates is the total one.
+    ///
+    /// Mixed moments are not needed, because those of each coordinate limit them (inequality of Hoelder). They
+    /// would be wrong if almost all particles are pure: a trace of mixed ones would define the tolerance. For
+    /// the same reason, a moment is ignored if the particles that have it are less than the rounding error of
+    /// the total number.
     fn typical(&self, u: &[f64]) -> Vec<f64> {
         let grid = self.grid();
         let [x1, x2] = grid.pivots();
@@ -940,19 +945,26 @@ impl Equation for Pbe2 {
             let pivots = x1.iter().flat_map(|x1| x2.iter().map(move |x2| [*x1, *x2]));
             grid.areas().iter().zip(pivots)
         };
-        let orders = (0..=3).flat_map(|k| (0..=3 - k).map(move |l| (k, l)));
+        let numbers: Vec<f64> = (u.iter().zip(grid.areas()))
+            .map(|(u, area)| u.abs() * area)
+            .collect();
+        let number: f64 = numbers.iter().sum();
         let mut typical = vec![f64::INFINITY; u.len()];
-        for (k, l) in orders {
-            let moment =
-                |(area, [x1, x2]): (&f64, [f64; 2])| area * x1.abs().powi(k) * x2.abs().powi(l);
-            let total: f64 = (u.iter().zip(cells()))
-                .map(|(u, cell)| u.abs() * moment(cell))
-                .sum();
-            for (typical, cell) in typical.iter_mut().zip(cells()) {
-                let density = total / moment(cell);
-                if density > 0.0 {
-                    *typical = typical.min(density);
+        for (axis, order) in [(0, 0), (0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3)] {
+            let power = |x: [f64; 2]| x[axis].abs().powi(order);
+            let (mut total, mut contributing) = (0.0, 0.0);
+            for (number, (_, x)) in numbers.iter().zip(cells()) {
+                total += number * power(x);
+                if power(x) > 0.0 {
+                    contributing += number;
                 }
+            }
+            if contributing <= f64::EPSILON * number {
+                continue;
+            }
+            for (typical, (area, x)) in typical.iter_mut().zip(cells()) {
+                // Infinite for a pivot at 0
+                *typical = typical.min(total / (area * power(x)));
             }
         }
         typical

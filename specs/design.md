@@ -215,6 +215,8 @@ Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e
   The positions are found by the same code as the values, at the initial time. They do not depend on the values, except for a density of
   the fragments that changes with time, where all smaller cells are included. A fragment outside of this structure only makes the
   Jacobian less accurate.
+- **Default absolute tolerance**: as in 1D, from the moments of order 0 to 3 of each coordinate. Mixed moments are not used: if almost all
+  particles are pure, a trace of mixed ones would define the tolerance. Moments of a number of particles below the rounding error are ignored.
 - **Default**: BDF, as in 1D. For aggregation alone, both methods need about the same time (M18).
 - For many cells, almost all the time is spent in the sum over pairs of cells: 8 ms per evaluation for 40x40, and 140 ms for
   80x80. Several threads are an option, to be decided by Hugo with the benchmarks of M20.
