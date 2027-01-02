@@ -147,30 +147,22 @@ pub struct GrowthRates<'a> {
 pub struct GrowthTerm {
     rate: Stored,
     nucleation: Option<Stored>,
-    out_of_domain: OutOfDomain,
     widths: Vec<f64>,
-    weno: Weno,
-    /// Number of cells next to each limit where the reconstruction has to be limited.
-    limited: usize,
+    line: Line,
     fluxes: Vec<f64>,
     net: Vec<f64>,
 }
 
 impl GrowthTerm {
     fn new(definition: Growth, grid: &Grid1) -> Result<Self> {
-        let order = definition.order;
-        if !matches!(order, 1 | 3 | 5) {
-            return Err(Error::invalid("order", "it must be 1, 3 or 5"));
-        }
+        let line = Line::new(grid.edges(), definition.order, definition.out_of_domain)?;
         let n = grid.ncells();
         let nucleation = definition.nucleation;
         let mut term = Self {
-            rate: Stored::new(definition.rate, grid.edges()),
-            nucleation: nucleation.map(|function| Stored::new(function, &grid.edges()[..1])),
-            out_of_domain: definition.out_of_domain,
+            rate: Stored::new(definition.rate, [grid.edges().to_vec()]),
+            nucleation: nucleation.map(|function| Stored::new(function, [vec![grid.edges()[0]]])),
             widths: grid.widths().to_vec(),
-            weno: Weno::new(grid.edges(), order.div_ceil(2)),
-            limited: order / 2,
+            line,
             fluxes: vec![0.0; n + 1],
             net: vec![0.0; n],
         };
@@ -302,19 +294,64 @@ impl GrowthTerm {
         Ok(())
     }
 
+    /// Fluxes of the particles that leave cell `i`, see [`Line::outflow`].
+    fn outflow<T: Scalar>(&self, i: usize, u: &[T; WINDOW]) -> (T, T) {
+        let g = &self.rate.values;
+        self.line.outflow(i, u, [g[i], g[i + 1]], self.nuclei())
+    }
+
     fn nuclei(&self) -> f64 {
         self.nucleation.as_ref().map_or(0.0, |rate| rate.values[0])
     }
+}
+
+impl fmt::Debug for GrowthTerm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GrowthTerm")
+            .field("ncells", &self.widths.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Growth in one line of cells along a coordinate.
+pub(super) struct Line {
+    weno: Weno,
+    pub(super) ncells: usize,
+    /// Number of cells next to each limit where the reconstruction has to be limited.
+    limited: usize,
+    /// Whether particles can leave at the limits.
+    open: bool,
+}
+
+impl Line {
+    pub(super) fn new(edges: &[f64], order: usize, rule: OutOfDomain) -> Result<Self> {
+        if !matches!(order, 1 | 3 | 5) {
+            return Err(Error::invalid("order", "it must be 1, 3 or 5"));
+        }
+        Ok(Self {
+            weno: Weno::new(edges, order.div_ceil(2)),
+            ncells: edges.len() - 1,
+            limited: order / 2,
+            open: rule == OutOfDomain::Discard,
+        })
+    }
 
     /// Fluxes of the particles that leave cell `i` through its left and right edges; 0 if they do not
-    /// leave there. `u` has the densities of the cells around it, see [`Weno::edges`].
-    fn outflow<T: Scalar>(&self, i: usize, u: &[T; WINDOW]) -> (T, T) {
-        let n = self.widths.len();
-        let g = &self.rate.values;
+    /// leave there.
+    ///
+    /// `u` has the densities of the cells around it, see [`Weno::edges`]; `rates` are the growth rates at both
+    /// edges; and `nuclei` is the flux of the nuclei that enter the first cell.
+    pub(super) fn outflow<T: Scalar>(
+        &self,
+        i: usize,
+        u: &[T; WINDOW],
+        rates: [f64; 2],
+        nuclei: f64,
+    ) -> (T, T) {
+        let n = self.ncells;
         let (first, last) = (i == 0, i + 1 == n);
-        let open = self.out_of_domain == OutOfDomain::Discard;
-        let to_left = g[i] < 0.0 && (open || !first);
-        let to_right = g[i + 1] > 0.0 && (open || !last);
+        let to_left = rates[0] < 0.0 && (self.open || !first);
+        let to_right = rates[1] > 0.0 && (self.open || !last);
         let zero = T::constant(0.0);
         if !(to_left || to_right) {
             return (zero, zero);
@@ -329,8 +366,8 @@ impl GrowthTerm {
         if to_right {
             if last {
                 right = limit_outflow(right, cell, previous);
-            } else if limited && (!first || g[0] > 0.0) {
-                let nuclei = || T::constant(self.nuclei() / g[0]);
+            } else if limited && (!first || rates[0] > 0.0) {
+                let nuclei = || T::constant(nuclei / rates[0]);
                 let upwind = if first { nuclei() } else { previous };
                 right = limit(right, cell, upwind, next);
             }
@@ -338,23 +375,15 @@ impl GrowthTerm {
         if to_left {
             if first {
                 left = limit_outflow(left, cell, next);
-            } else if limited && (!last || g[n] < 0.0) {
+            } else if limited && (!last || rates[1] < 0.0) {
                 let upwind = if last { zero } else { next };
                 left = limit(left, cell, upwind, previous);
             }
         }
         (
-            if to_left { left * g[i] } else { zero },
-            if to_right { right * g[i + 1] } else { zero },
+            if to_left { left * rates[0] } else { zero },
+            if to_right { right * rates[1] } else { zero },
         )
-    }
-}
-
-impl fmt::Debug for GrowthTerm {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GrowthTerm")
-            .field("ncells", &self.widths.len())
-            .finish_non_exhaustive()
     }
 }
 
