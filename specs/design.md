@@ -176,8 +176,10 @@ It is the same for aggregation and breakage.
   - The numbers are multiplied by `a + b (z1 - z2)`, with `a` and `b` such that both amounts are exact. As in 1D, a
     correction above 5% is an error.
 - **Growth**: one rate for each coordinate, both functions of `(x1, x2, t, y)`. The fluxes of all rows and columns are added in one
-  evaluation, without splitting, so `rhs` is exact in time. The rate is averaged over each edge. The expected order is 5 if
-  `g1` depends only on `x1` and `g2` only on `x2`, and otherwise 2; M17 measures it. Nuclei enter the corner cell.
+  evaluation, without splitting, so `rhs` is exact in time. The rate is averaged over each edge. The order is 5 if `g1`
+  depends only on `x1` and `g2` only on `x2`, and otherwise 2 on fine grids (measured in M17). A correction for the variation of the
+  rate and the density along an edge restores order 5, but it is not used: for 40 cells per axis it reduces the errors by 0 to
+  40%, and it needs a limiter and more elements in the Jacobian. Nuclei enter the corner cell.
 - **Source and flow**: as in 1D, with 5x5 points for the averages.
 
 ### Integration in time

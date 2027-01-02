@@ -9,6 +9,7 @@ mod breakage;
 mod breakage2;
 mod flow;
 mod growth;
+mod growth2;
 mod pivots2;
 mod source;
 
@@ -18,6 +19,7 @@ pub use breakage::{Breakage, BreakageTerm, Daughters};
 pub use breakage2::{Breakage2, BreakageTerm2, Daughters2};
 pub use flow::{Flow, FlowFunction, FlowState, FlowTerm};
 pub use growth::{Growth, GrowthRates, GrowthTerm};
+pub use growth2::{Growth2, GrowthRates2, GrowthTerm2};
 pub use source::{Source, SourceTerm};
 
 use crate::error::{Error, Result, check_finite};
@@ -200,21 +202,21 @@ impl Validity {
     }
 }
 
-/// Function of the user that is evaluated at given values of `x`, and its last results.
-struct Stored {
-    function: Box<dyn Function<1>>,
+/// Function of the user that is evaluated at given values of `N` coordinates, and its last results.
+struct Stored<const N: usize = 1> {
+    function: Box<dyn Function<N>>,
     validity: Validity,
-    x: Vec<f64>,
+    x: [Vec<f64>; N],
     values: Vec<f64>,
 }
 
-impl Stored {
-    fn new(function: Box<dyn Function<1>>, x: &[f64]) -> Self {
+impl<const N: usize> Stored<N> {
+    fn new(function: Box<dyn Function<N>>, x: [Vec<f64>; N]) -> Self {
         Self {
             validity: Validity::new(function.is_invariant()),
             function,
-            x: x.to_vec(),
-            values: vec![0.0; x.len()],
+            values: vec![0.0; x[0].len()],
+            x,
         }
     }
 
@@ -225,7 +227,8 @@ impl Stored {
         check: impl FnOnce(&mut [f64]) -> Result<()>,
     ) -> Result<&[f64]> {
         self.validity.update(t, y, || {
-            self.function.evaluate([&self.x], t, y, &mut self.values)?;
+            let x = self.x.each_ref().map(Vec::as_slice);
+            self.function.evaluate(x, t, y, &mut self.values)?;
             check(&mut self.values)
         })?;
         Ok(&self.values)
@@ -249,7 +252,7 @@ impl Averages {
         let invariant = function.is_invariant();
         let mut averages = Self {
             name,
-            points: Stored::new(function, &x),
+            points: Stored::new(function, [x]),
             weights,
             values: vec![0.0; grid.ncells()],
         };

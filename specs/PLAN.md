@@ -38,8 +38,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M13 Design for two coordinates | M12 | done |
 | M14 Foundations for two coordinates | M13 | done |
 | M15 Aggregation in 2D | M14 | done |
-| M16 Breakage in 2D | M15 | in review |
-| M17 Growth in 2D | M14 | |
+| M16 Breakage in 2D | M15 | done |
+| M17 Growth in 2D | M14 | in review |
 | M18 Equation in 2D | M15, M16, M17 | |
 | M19 Python for 2D | M18 | |
 | M20 Documentation for 2D | M19 | |
@@ -249,12 +249,30 @@ Files: `terms/breakage.rs` (shared quadrature); new `terms/breakage2.rs`, `tests
 
 Files: `terms/growth.rs` (shared fluxes of a line); new `terms/growth2.rs`, `tests/growth2.rs`.
 
-- [ ] Fluxes of one line of cells, used by 1D and 2D
-- [ ] `Growth2`, nucleation in the corner cell, limits and losses
-- [ ] Derivatives
-- [ ] Measured order for separable and for other rates; is a correction for the edges worth it?
+- [x] Fluxes of one line of cells, used by 1D and 2D
+- [x] `Growth2`, nucleation in the corner cell, limits and losses
+- [x] Derivatives
+- [x] Measured order for separable and for other rates; is a correction for the edges worth it?
 
 **Done when** the orders are measured and documented, and the results of 1D do not change.
+
+**Notes**
+
+- Errors relative to the number of particles, for a smooth peak. The correction takes into account that the rate and the density both
+  vary along an edge.
+
+  | Case | Cells per axis | Error | Order | Error with the correction |
+  |:--|--:|--:|--:|--:|
+  | Constant rates, uniform grid | 40, 80, 160 | 5.0e-3, 2.3e-4, 8.1e-6 | 4.4, 4.8 | the same |
+  | `g1 = x1 x2 / 25`, uniform grid | 40, 80, 160 | 3.2e-3, 3.6e-4, 8.5e-5 | 3.1, 2.1 | 3.0e-3, 1.3e-4, 4.5e-6 |
+  | `g1 = x1 x2 / 4`, logarithmic grid | 40, 80 | 6.0e-3, 1.0e-3 | 2.5 | 3.8e-3, 1.8e-4 |
+
+- The correction is not used: for the usual numbers of cells it gains little, the errors of aggregation are much larger, and it needs
+  a limiter and more elements in the Jacobian. It can be added later without a change of the interface.
+- The results of 1D are the same in every bit, for `rhs` and `jacobian`.
+- `Stored<N>` in `terms/mod.rs` now also works for functions of two coordinates.
+- M18: the particles that leave the grid are in the first and last edges of `GrowthRates2::fluxes`, where nucleation is not included.
+  `add_jacobian` gives their derivatives to a second closure.
 
 ## M18 Equation in 2D
 
@@ -350,3 +368,4 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 | 2027-01-02 | The types for two coordinates have the suffix 2; one trait `Function<N>` is used for all functions |
 | 2027-01-02 | 2D: BDF with the sparse LU of `faer`, a Jacobian without the birth by aggregation, and a Schur complement for the environment and the losses. Prototype: dense matrices need 8 s per factorization for 40x40 cells |
 | 2027-01-02 | Breakage in 2D: the fragments of a particle below the first pivots are taken together, not one by one, because single ones could become much larger than the original particle |
+| 2027-01-02 | Growth in 2D: no correction for the variation along the edges, because the measurements of M17 do not justify it |
