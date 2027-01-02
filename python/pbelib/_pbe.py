@@ -1,16 +1,27 @@
 """Population balance equation and its solution."""
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from pbelib import _core
-from pbelib._functions import FloatArray, environment, results, vector
+from pbelib._functions import FloatArray, environment, vector
 from pbelib._grid import Grid1
+from pbelib._solver import (
+    Condition,
+    Derivatives,
+    Method,
+    Pool,
+    Statistics,
+    StopReason,
+    native_flow,
+    native_terms,
+    solution_data,
+    solve_arguments,
+)
 from pbelib._terms import Aggregation, Breakage, Flow, Growth, Source
 
 
@@ -27,17 +38,6 @@ class Losses[T: (float, FloatArray)](NamedTuple):
     """Number of particles that reach the lower limit of the grid by negative growth."""
     upper: T
     """Number of particles that reach the upper limit of the grid by growth."""
-
-
-class Statistics(NamedTuple):
-    """Work done by the solver."""
-
-    steps: int
-    """Number of steps."""
-    rhs_evaluations: int
-    """Number of evaluations of the right-hand side, also for finite differences."""
-    jacobian_evaluations: int
-    """Number of evaluations of the Jacobian."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -68,7 +68,7 @@ class Solution:
     u: FloatArray
     y: FloatArray
     losses: Losses[FloatArray]
-    stop_reason: Literal["completed", "condition"]
+    stop_reason: StopReason
     statistics: Statistics
 
     def moment(self, order: float) -> FloatArray:
@@ -85,19 +85,6 @@ class Solution:
             Moments.
         """
         return np.array([self.grid.moment(u, order) for u in self.u])
-
-
-def _list(terms, kind: type) -> list:
-    """Terms in the form of the native module."""
-    if terms is None:
-        terms = []
-    elif not isinstance(terms, Iterable):
-        terms = [terms]
-    terms = list(terms)
-    for term in terms:
-        if not isinstance(term, kind):
-            raise TypeError(f"expected {kind.__name__}, not {type(term).__name__}")
-    return [term._native() for term in terms]
 
 
 class Pbe1:
@@ -163,31 +150,15 @@ class Pbe1:
         flow: Flow | None = None,
     ):
         self._grid = grid
-        if flow is not None and not isinstance(flow, Flow):
-            raise TypeError(f"expected one Flow, not {type(flow).__name__}")
-        self._definition = (
+        definition = (
             grid._native,
-            _list(aggregation, Aggregation),
-            _list(breakage, Breakage),
-            _list(growth, Growth),
-            _list(source, Source),
-            None if flow is None else flow._native(),
+            native_terms(aggregation, Aggregation),
+            native_terms(breakage, Breakage),
+            native_terms(growth, Growth),
+            native_terms(source, Source),
+            native_flow(flow, Flow),
         )
-        # A native object can only do one calculation at a time. Another one is needed for
-        # several threads, or if a function given to `solve` uses this equation
-        self._free = [_core.Pbe1(*self._definition)]
-
-    @contextmanager
-    def _native(self) -> Iterator[_core.Pbe1]:
-        """Native object that is not in use."""
-        try:
-            native = self._free.pop()
-        except IndexError:
-            native = _core.Pbe1(*self._definition)
-        try:
-            yield native
-        finally:
-            self._free.append(native)
+        self._pool = Pool(lambda: _core.Pbe1(*definition))
 
     @property
     def grid(self) -> Grid1:
@@ -211,7 +182,7 @@ class Pbe1:
         ndarray
             Rate of change of `u`.
         """
-        with self._native() as core:
+        with self._pool.use() as core:
             return core.rhs(t, vector("u", u), environment(y))
 
     def jacobian(self, t: float, u: ArrayLike, y: ArrayLike | None = None) -> FloatArray:
@@ -234,7 +205,7 @@ class Pbe1:
             The element ``[i, j]`` is the derivative of ``rhs[i]`` with respect to
             ``u[j]``.
         """
-        with self._native() as core:
+        with self._pool.use() as core:
             values = core.jacobian(t, vector("u", u), environment(y))
         return values.reshape(self._grid.ncells, -1)
 
@@ -255,7 +226,7 @@ class Pbe1:
         Losses
             Rates.
         """
-        with self._native() as core:
+        with self._pool.use() as core:
             return Losses(*core.losses(t, vector("u", u), environment(y)))
 
     def solve(
@@ -264,10 +235,10 @@ class Pbe1:
         u0: ArrayLike,
         *,
         y0: ArrayLike | None = None,
-        dydt: Callable[[float, FloatArray, FloatArray], ArrayLike] | None = None,
+        dydt: Derivatives | None = None,
         t_eval: ArrayLike | None = None,
-        stop: Callable[[float, FloatArray, FloatArray], float] | None = None,
-        method: Literal["bdf", "tsit45"] = "bdf",
+        stop: Condition | None = None,
+        method: Method = "bdf",
         rtol: float = 1e-6,
         atol_u: float | None = None,
         atol_y: ArrayLike | None = None,
@@ -350,56 +321,31 @@ class Pbe1:
         >>> print(f"{solution.t[-1]:.2f}")
         2.77
         """
-        if method not in ("bdf", "tsit45"):
-            raise ValueError(f"`method` must be 'bdf' or 'tsit45', not {method!r}")
-        start, end = tspan
-        y = environment(y0, "y0")
-        derivatives = None
-        if dydt is not None:
-            function = dydt
-
-            def derivatives(t, u, y):
-                values = function(t, u, y)
-                # A number is only clear if there is one variable
-                if values is not None and np.ndim(values) == 0 and len(y) > 1:
-                    raise ValueError(f"`dydt` must return {len(y)} values, not a number")
-                return results("derivatives of y", values, y.shape)
-
-        condition_value = None
-        if stop is not None:
-            condition_function = stop
-
-            def condition_value(t, u, y):
-                value = condition_function(t, u, y)
-                if np.asarray(value).dtype == np.bool_:
-                    raise TypeError(
-                        "`stop` must return a number that changes sign, not a Boolean; "
-                        "for example, `t - 5` instead of `t > 5`"
-                    )
-                return value
-
-        with self._native() as core:
-            t, u, y, losses, condition, statistics = core.solve(
-                (start, end),
-                vector("u0", u0),
-                y,
-                derivatives,
-                None if t_eval is None else vector("t_eval", t_eval),
-                condition_value,
-                method == "tsit45",
-                rtol,
-                atol_u,
-                None if atol_y is None else environment(atol_y, "atol_y"),
-                max_steps,
-            )
+        shape = (self._grid.ncells,)
+        arguments = solve_arguments(
+            shape,
+            tspan,
+            vector("u0", u0),
+            y0=y0,
+            dydt=dydt,
+            t_eval=t_eval,
+            stop=stop,
+            method=method,
+            rtol=rtol,
+            atol_u=atol_u,
+            atol_y=atol_y,
+            max_steps=max_steps,
+        )
+        with self._pool.use() as core:
+            data = solution_data(shape, core.solve(arguments))
         return Solution(
             grid=self._grid,
-            t=t,
-            u=u.reshape(len(t), self._grid.ncells),
-            y=y.reshape(len(t), -1) if len(y) else np.zeros((len(t), 0)),
-            losses=Losses(*losses.reshape(len(t), len(Losses._fields)).T),
-            stop_reason="condition" if condition else "completed",
-            statistics=Statistics(*statistics),
+            t=data.t,
+            u=data.u,
+            y=data.y,
+            losses=Losses(*data.losses.T),
+            stop_reason=data.stop_reason,
+            statistics=data.statistics,
         )
 
     def __repr__(self) -> str:

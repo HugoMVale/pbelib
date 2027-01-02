@@ -193,6 +193,29 @@ impl Grid2 {
     /// # Ok::<(), pbelib::Error>(())
     /// ```
     pub fn pure_averages(&self, axis: Axis, f: impl FnMut(f64) -> f64) -> Result<Vec<f64>> {
+        self.place_pure(axis, |grid| grid.cell_averages(f))
+    }
+
+    /// The same as [`pure_averages`](Self::pure_averages), with any [`Function`]. It is evaluated for
+    /// `t = 0`, without environment variables.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`pure_averages`](Self::pure_averages), or if the function fails.
+    pub fn pure_averages_from_function(
+        &self,
+        axis: Axis,
+        f: &impl Function<1>,
+    ) -> Result<Vec<f64>> {
+        self.place_pure(axis, |grid| grid.cell_averages_from_function(f))
+    }
+
+    /// Put the averages for one coordinate in the first cells of the other one.
+    fn place_pure(
+        &self,
+        axis: Axis,
+        averages: impl FnOnce(&Grid1) -> Result<Vec<f64>>,
+    ) -> Result<Vec<f64>> {
         let (this, other) = (axis as usize, 1 - axis as usize);
         if self.pivots[other][0] != 0.0 {
             return Err(Error::invalid(
@@ -200,7 +223,7 @@ impl Grid2 {
                 "pure particles require that the other coordinate has a pivot at 0",
             ));
         }
-        let averages = self.axes[this].cell_averages(f)?;
+        let averages = averages(&self.axes[this])?;
         let width = self.axes[other].widths()[0];
         let n2 = self.shape()[1];
         let mut u = vec![0.0; self.ncells()];
@@ -347,6 +370,8 @@ mod tests {
             let u = grid.pure_averages(axis, |x| x * x).unwrap();
             let this = &grid.axes()[axis as usize];
             let pure = this.cell_averages(|x| x * x).unwrap();
+            let same = grid.pure_averages_from_function(axis, &Invariant(|x: f64| x * x));
+            assert_eq!(same.unwrap(), u);
             assert_all_close(&grid.marginal(&u, axis).unwrap(), &pure);
             assert!(grid.moment(&u, orders).unwrap() > 0.0);
             assert_eq!(grid.moment(&u, [orders[1], orders[0]]).unwrap(), 0.0);

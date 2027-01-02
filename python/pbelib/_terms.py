@@ -23,10 +23,77 @@ type OutOfDomain = Literal["discard", "move"]
 type _DaughtersSpec = list[tuple[float, float]] | tuple[Callable[..., FloatArray]]
 
 
-def _keep(rule: str) -> bool:
+def keep(rule: str) -> bool:
+    """Convert the rule for particles outside the grid.
+
+    Parameters
+    ----------
+    rule : str
+        Value of `out_of_domain`.
+
+    Returns
+    -------
+    bool
+        Whether the particles stay in the grid.
+    """
     if rule not in ("discard", "move"):
         raise ValueError(f"`out_of_domain` must be 'discard' or 'move', not {rule!r}")
     return rule == "move"
+
+
+def nucleation_function(
+    rate: ScalarFunction | None,
+) -> tuple[Callable[..., FloatArray], bool] | None:
+    """Convert a nucleation rate to a function that also receives the coordinates.
+
+    Parameters
+    ----------
+    rate : callable, float or None
+        Function ``B(t, y)``, or a constant.
+
+    Returns
+    -------
+    tuple or None
+        Result of `coordinate_function`.
+    """
+    if rate is None:
+        return None
+    if callable(rate):
+        # `t` and `y` are after the coordinates
+        return coordinate_function("nucleation rate", lambda *args: rate(*args[-2:]))
+    return coordinate_function("nucleation rate", rate)
+
+
+def flow_rates(
+    volume: ScalarFunction,
+    inflow: ScalarFunction,
+    outflow: ScalarFunction,
+    volume_change: ScalarFunction | None,
+) -> Callable[[float, FloatArray], tuple[float, float, float, float | None]]:
+    """Combine the functions of a flow.
+
+    Parameters
+    ----------
+    volume, inflow, outflow, volume_change : callable or float
+        Functions ``f(t, y)``, or constants. The last one can be None.
+
+    Returns
+    -------
+    callable
+        Function ``f(t, y)`` for the four values.
+    """
+    volume = scalar_function("volume", volume)
+    inflow = scalar_function("inflow", inflow)
+    outflow = scalar_function("outflow", outflow)
+    change = None
+    if volume_change is not None:
+        change = scalar_function("volume change", volume_change)
+
+    def rates(t, y):
+        flows = volume(t, y), inflow(t, y), outflow(t, y)
+        return *flows, None if change is None else change(t, y)
+
+    return rates
 
 
 @dataclass(frozen=True)
@@ -66,7 +133,7 @@ class Aggregation:
             frequency = (self.frequency.name, self.frequency.coefficient)
         else:
             frequency = coordinate_function("aggregation frequency", self.frequency)
-        return frequency, self.moment, _keep(self.out_of_domain)
+        return frequency, self.moment, keep(self.out_of_domain)
 
 
 class Daughters:
@@ -229,7 +296,7 @@ class Breakage:
         else:
             daughters = coordinate_function("fragments", self.daughters)
         frequency = coordinate_function("breakage frequency", self.frequency)
-        return frequency, daughters, self.moment, _keep(self.out_of_domain)
+        return frequency, daughters, self.moment, keep(self.out_of_domain)
 
 
 @dataclass(frozen=True)
@@ -268,16 +335,9 @@ class Growth:
     out_of_domain: OutOfDomain = "discard"
 
     def _native(self):
-        nucleation = None
-        if callable(self.nucleation):
-            function = self.nucleation
-            nucleation = coordinate_function(
-                "nucleation rate", lambda _x, t, y: function(t, y)
-            )
-        elif self.nucleation is not None:
-            nucleation = coordinate_function("nucleation rate", self.nucleation)
+        nucleation = nucleation_function(self.nucleation)
         rate = coordinate_function("growth rate", self.rate)
-        return rate, nucleation, self.order, _keep(self.out_of_domain)
+        return rate, nucleation, self.order, keep(self.out_of_domain)
 
 
 @dataclass(frozen=True)
@@ -346,18 +406,8 @@ class Flow:
     volume_change: ScalarFunction | None = None
 
     def _native(self):
-        volume = scalar_function("volume", self.volume)
-        inflow = scalar_function("inflow", self.inflow)
-        outflow = scalar_function("outflow", self.outflow)
-        change = None
-        if self.volume_change is not None:
-            change = scalar_function("volume change", self.volume_change)
-
-        def rates(t, y):
-            flows = volume(t, y), inflow(t, y), outflow(t, y)
-            return *flows, None if change is None else change(t, y)
-
         inlet = None
         if self.inlet is not None:
             inlet = coordinate_function("inlet density", self.inlet)
+        rates = flow_rates(self.volume, self.inflow, self.outflow, self.volume_change)
         return rates, inlet

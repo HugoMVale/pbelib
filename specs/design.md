@@ -223,6 +223,8 @@ Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e
 - **`Pbe2::jacobian`**, for other solvers, is exact and in compressed columns. With aggregation, all elements exist.
   `approximate_jacobian` is the one of `solve`, and always sparse. In Python, both are a `scipy.sparse.csc_array`; SciPy is only needed for
   these functions.
+- **Python**: `dydt` and `stop` receive `u` with the shape of the grid. The result of `solve` is a `Solution2`, where `u` has the shape
+  `(len(t), n1, n2)`.
 
 ### Verification
 
