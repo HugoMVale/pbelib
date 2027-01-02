@@ -43,7 +43,8 @@ const BLOCK: usize = 1 << 14;
 ///
 /// The method overestimates the number of large particles if the grid is coarse. The time for one
 /// evaluation and the memory are proportional to the square of the number of cells: a grid with 40x40 cells
-/// needs 10 MB, and one with 100x100 cells 400 MB.
+/// needs 10 MB, and one with 100x100 cells 400 MB. It is up to 5 times more if one coordinate has only a few
+/// cells.
 ///
 /// # Examples
 ///
@@ -152,19 +153,22 @@ impl AggregationTerm2 {
             shape: [n1, n2],
             skip_first: pivots.has_empty_corner(),
         };
-        let values = pairs.zeros().ok_or_else(|| {
+        let no_memory = || {
             Error::invalid(
                 "grid",
-                format!(
-                    "not enough memory for the aggregation frequencies of all pairs of {n} cells"
-                ),
+                format!("not enough memory for aggregation between all pairs of {n} cells"),
             )
-        })?;
+        };
+        let values = pairs.zeros().ok_or_else(no_memory)?;
+        let sums = [
+            Sums::new(&pivots, 0).ok_or_else(no_memory)?,
+            Sums::new(&pivots, 1).ok_or_else(no_memory)?,
+        ];
         let mut term = Self {
             validity: Validity::new(definition.frequency.is_invariant()),
             frequency: definition.frequency,
             grid: grid.clone(),
-            sums: [0, 1].map(|k| Sums::new(&pivots, k)),
+            sums,
             pivots,
             pairs,
             values,
@@ -489,10 +493,15 @@ struct Sums {
 }
 
 impl Sums {
-    fn new(pivots: &Pivots2, axis: usize) -> Self {
+    /// Nothing if there is not enough memory.
+    fn new(pivots: &Pivots2, axis: usize) -> Option<Self> {
         let pivots = &pivots.axes[axis];
         let (volumes, last) = (&pivots.volumes, pivots.volumes[pivots.volumes.len() - 1]);
         let (mut positions, mut nbetween) = (vec![], vec![]);
+        // For a grid with few cells in the other coordinate, this is more than the frequencies
+        positions
+            .try_reserve_exact(volumes.len().checked_mul(volumes.len())?)
+            .ok()?;
         for a in volumes {
             nbetween.push(volumes.partition_point(|b| a + b <= last));
             positions.extend(volumes.iter().map(|b| {
@@ -503,10 +512,10 @@ impl Sums {
                 }
             }));
         }
-        Self {
+        Some(Self {
             positions,
             nbetween,
-        }
+        })
     }
 
     fn row(&self, i: usize) -> &[Between] {
@@ -640,5 +649,15 @@ mod tests {
             term,
             Err(Error::InvalidArgument { name: "grid", .. })
         ));
+    }
+
+    /// The table of one coordinate can need more memory than the frequencies.
+    #[test]
+    fn too_many_cells_of_one_coordinate() {
+        let axis = |n| Grid1::linear(0.0, 1.0, n).unwrap();
+        let grid = Grid2::new(axis(5_000_000), axis(1));
+        let pivots = Pivots2::new(&grid, [1.0, 1.0], OutOfDomain::Discard).unwrap();
+        assert!(Sums::new(&pivots, 0).is_none());
+        assert!(Sums::new(&pivots, 1).is_some());
     }
 }
