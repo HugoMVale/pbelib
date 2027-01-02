@@ -12,6 +12,9 @@ use crate::function::{Function, Invariant, Pointwise};
 use crate::grid2::Grid2;
 use crate::quadrature::GaussLegendre;
 
+/// Largest difference from 1 of the sums for [`Daughters2::discrete`].
+const DISCRETE_TOLERANCE: f64 = 1e-9;
+
 /// Breakage of particles with two internal coordinates.
 ///
 /// The rate of change of the number density `u` is
@@ -33,11 +36,12 @@ use crate::quadrature::GaussLegendre;
 /// and their product are conserved ([Vale & McKenna, 2005](https://doi.org/10.1021/ie050179s)).
 ///
 /// Fragments between the start of the grid and the first pivot of a coordinate are replaced by particles with
-/// their average composition at this pivot. Both volumes are conserved, but not the number. If the grid has no
-/// pivots at 0, such fragments of a particle that has much of the other component can become larger than they
-/// were. Pure fragments cannot be represented by such a grid, and leave the domain. For two components, use
-/// pivots at 0. [`OutOfDomain`] defines what happens to fragments smaller than the grid;
-/// [`OutOfDomain::Move`] does the same as above the start.
+/// their average composition at this pivot. Both volumes are conserved, but not the number. If a fragment has
+/// little of one component and much of the other, these particles can be larger than the original one. If they
+/// would be above the last pivot, as for pure fragments, the fragments leave the domain, also with
+/// [`OutOfDomain::Move`]; see [`Rates2::loss`]. For two components, use pivots at 0, which avoid all this.
+/// [`OutOfDomain`] defines what happens to fragments smaller than the grid; [`OutOfDomain::Move`] does the same
+/// as above the start.
 ///
 /// If both coordinates have a pivot at 0, particles of the first cell have no mass. They do not break, and the
 /// frequency is not evaluated for them. Fragments next to this pivot are replaced by pure particles of both
@@ -651,11 +655,16 @@ fn correction(fragments: impl Iterator<Item = Fragment>) -> Result<(f64, f64), P
         largest = largest.max(difference.abs());
     }
     // Solution of a v1 + b sum(n (z1 - z2) z1) = 1 and a (v1 - v2) + b sum(n (z1 - z2)^2) = 0
-    let ratio = if squares > 0.0 {
+    let mut ratio = if squares > 0.0 {
         (volumes[1] - volumes[0]) / squares
     } else {
         0.0
     };
+    // If all compositions are the same except for rounding, they cannot correct a difference of rounding
+    let rounding = (volumes[1] - volumes[0]).abs() <= 2.0 * DISCRETE_TOLERANCE;
+    if rounding && (ratio * largest).abs() > VOLUME_TOLERANCE {
+        ratio = 0.0;
+    }
     let a = 1.0 / (volumes[0] + ratio * mixed);
     let valid = volumes
         .iter()
@@ -728,7 +737,10 @@ fn check_discrete2(fragments: &[(f64, f64, f64)]) -> Result<()> {
     });
     let volume1: f64 = fragments.iter().map(|(z1, _, number)| z1 * number).sum();
     let volume2: f64 = fragments.iter().map(|(_, z2, number)| z2 * number).sum();
-    if valid && (volume1 - 1.0).abs() < 1e-9 && (volume2 - 1.0).abs() < 1e-9 {
+    if valid
+        && (volume1 - 1.0).abs() < DISCRETE_TOLERANCE
+        && (volume2 - 1.0).abs() < DISCRETE_TOLERANCE
+    {
         Ok(())
     } else {
         Err(Error::invalid(
@@ -910,6 +922,11 @@ mod tests {
                 });
                 assert!((volume.sum::<f64>() - 1.0).abs() < 1e-14, "{list:?}");
             }
+        }
+        // Two fractions that are only different by rounding, or within the tolerance
+        for (z1, z2) in [(1.0 / 7.0, 1.0 - 6.0 / 7.0), (1.0 / 7.0 - 1e-10, 1.0 / 7.0)] {
+            let (a, b) = correction(fragments(&[(z1, z2, 7.0)]).into_iter()).unwrap();
+            assert!((a - 1.0).abs() < 1e-8 && b.abs() < f64::EPSILON);
         }
         for list in [
             vec![],
