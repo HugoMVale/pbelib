@@ -100,6 +100,7 @@ class Pbe2:
         growth: Sequence[tuple[_Rate, _Rate, _Rate | None, int, bool]],
         source: Sequence[_Rate],
         flow: tuple[_Function, _Rate | None] | None,
+        threads: int,
     ) -> None: ...
     def rhs(self, t: float, u: _Array, y: _Array) -> _Array: ...
     # Values, rows, and starts of the columns

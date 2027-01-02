@@ -3,7 +3,7 @@ Benchmarks
 
 .. currentmodule:: pbelib
 
-The times are those of calls from Python, and were measured on one core of an Intel Core i5-8400 (2017). To repeat the measurements, run
+The times are those of calls from Python, and were measured with one thread on an Intel Core i5-8400 (2017). To repeat the measurements, run
 ``benchmarks/run.py`` in the repository.
 
 Accuracy of the grid
@@ -79,6 +79,13 @@ Time of a call of `Pbe2.approximate_jacobian`, in milliseconds:
 
 .. csv-table::
    :file: ../benchmarks/approximate_jacobian_2d.csv
+   :header-rows: 1
+
+Time of a call of `Pbe2.rhs` for aggregation with a built-in kernel, in milliseconds, for several values of the option
+`threads`. The processor has 6 cores; all other measurements use one thread.
+
+.. csv-table::
+   :file: ../benchmarks/threads_2d.csv
    :header-rows: 1
 
 Time of a complete solution with 40x40 cells, in seconds, with the same tolerances as above. The implicit method of SciPy

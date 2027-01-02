@@ -42,8 +42,9 @@ This file is the single place where progress is tracked. The design is in [desig
 | M17 Growth in 2D | M14 | done |
 | M18 Equation in 2D | M15, M16, M17 | done |
 | M19 Python for 2D | M18 | done |
-| M20 Documentation for 2D | M19 | in review |
-| M21 Release 0.2.0 | M20 | |
+| M20 Documentation for 2D | M19 | done |
+| M20b Threads for aggregation in 2D | M20 | in review |
+| M21 Release 0.2.0 | M20b | |
 
 The numbers of errors refer to the [table in the design](design.md#errors-found-in-pbepack).
 
@@ -338,7 +339,7 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 - [x] Both guides, and the theory with the limitations
 - [x] Gallery: aggregation of two components, and crystals with two sizes; static figures
 - [x] Benchmarks for 2D
-- [ ] Decision of Hugo about threads
+- [x] Decision of Hugo about threads: an option, before the release (M20b)
 
 **Done when** all examples are tested, and the site builds without warnings.
 
@@ -355,10 +356,25 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
   | 80x80 | 142 | 76 | 41 | 31 |
 
   Proposal: an option of the equation with the number of threads, 1 by default, so that nothing changes for users who already run
-  several calculations at the same time. The last digits of the results would depend on the number of threads.
+  several calculations at the same time. The last digits of the results would depend on the number of threads (M20b avoids this).
 - `benchmarks/run.py 2` runs only the part for two coordinates. Before, calls of more than 50 ms always had the same time `t`, so the
   functions were not evaluated again; no published number was affected.
 - M21: the guide and `docs/rust.rst` have `version = "0.1"` in the example for `Cargo.toml`.
+
+## M20b Threads for aggregation in 2D
+
+- [x] `Pbe2Builder::threads`, and `threads` of `Pbe2` in Python; 1 by default
+- [x] The results do not depend on the number of threads
+- [x] Guides and benchmarks
+
+**Done when** the results are the same in every bit for any number of threads, and aggregation is faster.
+
+**Notes**
+
+- The sum over pairs of cells is always divided into at most 32 parts, which are added in the same order. The threads take the parts one
+  after the other, so they have similar work. They are created for each evaluation, and if the system refuses, the others do the work.
+- The functions of the user and the Jacobians use one thread.
+- With one thread, aggregation is 2 to 6% slower than before the option was added. Parts have at least 4096 pairs of cells, so that small grids are not slower.
 
 ## M21 Release 0.2.0
 
@@ -429,3 +445,4 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 | 2027-01-02 | 2D: our own linear solver calls `faer` directly, which becomes a dependency of the feature `solver`, because the one of `diffsol` panics for matrices that cannot be factorized |
 | 2027-01-02 | 2D: with BDF, aggregation conserves both amounts within the tolerance, not to rounding, because its Jacobian is approximate |
 | 2027-01-02 | Python for 2D: coordinates are selected by the names "x1" and "x2", not by a number, and the solution has its own class `Solution2` |
+| 2027-01-02 | 2D: aggregation can use several threads, 1 by default. The division of the sum is fixed, so the results are the same for any number of threads |

@@ -219,7 +219,8 @@ Tested with a prototype in Rust (first order growth, constant kernel, `rtol = 1e
   particles are pure, a trace of mixed ones would define the tolerance. Moments of a number of particles below the rounding error are ignored.
 - **Default**: BDF, as in 1D. For aggregation alone, both methods need about the same time (M18).
 - For many cells, almost all the time is spent in the sum over pairs of cells: 8 ms per evaluation for 40x40, and 140 ms for
-  80x80. Several threads are an option, to be decided by Hugo: a prototype with 6 threads was 4.5 times faster (M20).
+  80x80. Several threads are an option of `Pbe2`, 1 by default (M20b). The sum is divided into the same parts for any
+  number of threads, so the results are the same in every bit. Threads are from the standard library, without new dependencies.
 - **`Pbe2::jacobian`**, for other solvers, is exact and in compressed columns. With aggregation, all elements exist.
   `approximate_jacobian` is the one of `solve`, and always sparse. In Python, both are a `scipy.sparse.csc_array`; SciPy is only needed for
   these functions.

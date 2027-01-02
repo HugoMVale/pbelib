@@ -266,6 +266,8 @@ Number of cells and method
 
 - The time of aggregation is proportional to the square of the total number of cells. With 40x40 cells, a solution takes about one second;
   with 80x80, more than 10 times longer. Start with 20x20 cells.
+- ``Pbe2(..., threads=4)`` uses several cores of the processor for aggregation. The results are the same. Do not use it if you already
+  solve many equations at the same time.
 - For aggregation, and for growth on grids with equal cells, try ``method="tsit45"``. It also conserves the amounts to rounding, whereas the
   default method conserves them within the tolerance.
 - Growth on logarithmic grids with very small cells needs many steps. Use larger cells, or ``order=1``, which is less accurate but

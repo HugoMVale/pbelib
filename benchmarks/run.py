@@ -226,6 +226,21 @@ def calls2() -> None:
         write(f"{method}_2d.csv", ["Term", *(f"{n}x{n} cells" for n in sizes)], rows)
 
 
+def threads2() -> None:
+    """Time of aggregation for several threads."""
+    rows = []
+    for n in (20, 40, 80):
+        grid = square(Grid1.logarithmic(1e-3, 50, n))
+        u = exponential2(grid)
+        row = [f"{n}x{n}"]
+        for threads in (1, 2, 4, 6):
+            pbe = Pbe2(grid, aggregation=CONSTANT, threads=threads)
+            row.append(f"{1e3 * best_time(lambda i: pbe.rhs(i, u)):.3g}")  # noqa: B023
+        rows.append(row)
+    header = ["Cells", "1 thread", "2 threads", "4 threads", "6 threads"]
+    write("threads_2d.csv", header, rows)
+
+
 def solvers2() -> None:
     """Time and error of `solve` and of the solvers of SciPy, for two coordinates."""
     log = square(Grid1.logarithmic(1e-3, 100, 40))
@@ -327,5 +342,6 @@ if __name__ == "__main__":
         convergence()
     if "2" in parts:
         calls2()
+        threads2()
         solvers2()
         convergence2()

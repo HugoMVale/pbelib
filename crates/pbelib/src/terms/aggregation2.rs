@@ -1,6 +1,8 @@
 //! Aggregation for two internal coordinates, by the extended fixed pivot method of Vale and `McKenna` (2005).
 
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 
 use super::pivots2::Pivots2;
 use super::{OutOfDomain, Rates2, Validity, check_not_negative};
@@ -142,6 +144,8 @@ pub struct AggregationTerm2 {
     values: Vec<f64>,
     validity: Validity,
     numbers: Vec<f64>,
+    parts: Vec<Part>,
+    threads: usize,
     /// Birth in each cell, with an additional row and column that are not used.
     births: Vec<f64>,
     birth: Vec<f64>,
@@ -169,6 +173,8 @@ impl AggregationTerm2 {
             Sums::new(&pivots, 1).ok_or_else(no_memory)?,
         ];
         let mut term = Self {
+            parts: pairs.parts(values.len()).ok_or_else(no_memory)?,
+            threads: 1,
             validity: Validity::new(definition.frequency.is_invariant()),
             frequency: definition.frequency,
             grid: grid.clone(),
@@ -186,6 +192,11 @@ impl AggregationTerm2 {
             term.update_values(0.0, &[])?;
         }
         Ok(term)
+    }
+
+    /// Set the number of threads for the sum over all pairs of cells, at least 1.
+    pub(crate) fn set_threads(&mut self, threads: usize) {
+        self.threads = threads;
     }
 
     /// Compute the rates of birth and death.
@@ -209,79 +220,25 @@ impl AggregationTerm2 {
         for ((number, u), area) in self.numbers.iter_mut().zip(u).zip(self.grid.areas()) {
             *number = u * area;
         }
+        add_pairs(
+            Shared {
+                pivots: &self.pivots,
+                pairs: self.pairs,
+                sums: &self.sums,
+                values: &self.values,
+                numbers: &self.numbers,
+            },
+            &mut self.parts,
+            self.threads,
+        );
+        // Always in the same order, so that the result does not depend on the number of threads
         self.births.fill(0.0);
         self.death.fill(0.0);
         let mut loss = [0.0; 2];
-        // Birth for a given sum of `x1`, for all values of `x2`
-        let mut line = vec![0.0; n2 + 1];
-        let mut rows = self.pairs.rows().peekable();
-        let mut values = self.values.as_slice();
-        while let Some(&Row { i, ip, .. }) = rows.peek() {
-            line.fill(0.0);
-            let sum1 = self.sums[0].get(i, ip);
-            while let Some(row) = rows.next_if(|row| (row.i, row.ip) == (i, ip)) {
-                let Row { j, start, .. } = row;
-                let (row_values, rest) = values.split_at(n2 - start);
-                values = rest;
-                let cell = i * n2 + j;
-                let number = self.numbers[cell];
-                if number == 0.0 {
-                    continue;
-                }
-                let others = ip * n2 + start..(ip + 1) * n2;
-                let numbers = &self.numbers[others.clone()];
-                let deaths = &mut self.death[others];
-                let sums2 = &self.sums[1].row(j)[start..];
-                // Both sums are between pivots
-                let simple = match sum1 {
-                    Some(_) => self.sums[1].nbetween[j].saturating_sub(start),
-                    None => 0,
-                };
-                let mut death = 0.0;
-                for (((value, number_p), death_p), sum2) in row_values
-                    .iter()
-                    .zip(numbers)
-                    .zip(&mut *deaths)
-                    .zip(sums2)
-                    .take(simple)
-                {
-                    let events = value * number * number_p;
-                    death += events;
-                    *death_p += events;
-                    line[sum2.lower] += sum2.weight * events;
-                    line[sum2.lower + 1] += (1.0 - sum2.weight) * events;
-                }
-                for k in simple..row_values.len() {
-                    let events = row_values[k] * number * numbers[k];
-                    if events == 0.0 {
-                        continue;
-                    }
-                    death += events;
-                    deaths[k] += events;
-                    let volumes = row.volumes(&self.pivots, start + k);
-                    if let Some(target) = self.pivots.assign(volumes) {
-                        let first = target.lower[0] * (n2 + 1) + target.lower[1];
-                        for (first, weights) in
-                            [first, first + n2 + 1].into_iter().zip(target.weights)
-                        {
-                            self.births[first] += weights[0] * events;
-                            self.births[first + 1] += weights[1] * events;
-                        }
-                    } else {
-                        loss[0] += volumes[0] * events;
-                        loss[1] += volumes[1] * events;
-                    }
-                }
-                self.death[cell] += death;
-            }
-            if let Some(sum1) = sum1 {
-                let births = self.births[sum1.lower * (n2 + 1)..].chunks_mut(n2 + 1);
-                for (births, weight) in births.zip([sum1.weight, 1.0 - sum1.weight]) {
-                    for (birth, line) in births.iter_mut().zip(&line) {
-                        *birth += weight * line;
-                    }
-                }
-            }
+        for part in &self.parts {
+            add(&mut self.births, &part.births);
+            add(&mut self.death, &part.death);
+            add(&mut loss, &part.loss);
         }
 
         let births = self
@@ -419,6 +376,154 @@ impl fmt::Debug for AggregationTerm2 {
     }
 }
 
+/// Largest number of parts of the sum over all pairs of cells.
+const PARTS: usize = 32;
+
+/// Smallest number of pairs of cells in a part, except the last one. Smaller parts would need more time to
+/// add their results.
+const PART_SIZE: usize = 4096;
+
+/// A part of the sum over all pairs of cells, and its results. The division does not depend on the number of
+/// threads.
+struct Part {
+    /// First cells `(i, ip)` of the first coordinate for the pairs of this part, and how many follow.
+    start: (usize, usize),
+    ngroups: usize,
+    /// Index of the frequency of the first pair.
+    first: usize,
+    /// Birth in each cell, with an additional row and column that are not used.
+    births: Vec<f64>,
+    death: Vec<f64>,
+    loss: [f64; 2],
+}
+
+/// What is needed to compute any part.
+#[derive(Clone, Copy)]
+struct Shared<'a> {
+    pivots: &'a Pivots2,
+    pairs: Pairs,
+    sums: &'a [Sums; 2],
+    values: &'a [f64],
+    numbers: &'a [f64],
+}
+
+impl Shared<'_> {
+    /// Number of particles that are formed and disappear by aggregation of the pairs of one part.
+    fn compute(&self, part: &mut Part) {
+        part.births.fill(0.0);
+        part.death.fill(0.0);
+        part.loss = [0.0; 2];
+        let (n2, numbers) = (self.pairs.shape[1], self.numbers);
+        // Birth for a given sum of `x1`, for all values of `x2`
+        let mut line = vec![0.0; n2 + 1];
+        let mut rows = self.pairs.rows_of(part.start, part.ngroups).peekable();
+        let mut values = &self.values[part.first..];
+        while let Some(&Row { i, ip, .. }) = rows.peek() {
+            line.fill(0.0);
+            let sum1 = self.sums[0].get(i, ip);
+            while let Some(row) = rows.next_if(|row| (row.i, row.ip) == (i, ip)) {
+                let Row { j, start, .. } = row;
+                let (row_values, rest) = values.split_at(n2 - start);
+                values = rest;
+                let cell = i * n2 + j;
+                let number = numbers[cell];
+                if number == 0.0 {
+                    continue;
+                }
+                let others = ip * n2 + start..(ip + 1) * n2;
+                let others_numbers = &numbers[others.clone()];
+                let deaths = &mut part.death[others];
+                let sums2 = &self.sums[1].row(j)[start..];
+                // Both sums are between pivots
+                let simple = match sum1 {
+                    Some(_) => self.sums[1].nbetween[j].saturating_sub(start),
+                    None => 0,
+                };
+                let mut death = 0.0;
+                for (((value, number_p), death_p), sum2) in row_values
+                    .iter()
+                    .zip(others_numbers)
+                    .zip(&mut *deaths)
+                    .zip(sums2)
+                    .take(simple)
+                {
+                    let events = value * number * number_p;
+                    death += events;
+                    *death_p += events;
+                    line[sum2.lower] += sum2.weight * events;
+                    line[sum2.lower + 1] += (1.0 - sum2.weight) * events;
+                }
+                for k in simple..row_values.len() {
+                    let events = row_values[k] * number * others_numbers[k];
+                    if events == 0.0 {
+                        continue;
+                    }
+                    death += events;
+                    deaths[k] += events;
+                    let volumes = row.volumes(self.pivots, start + k);
+                    if let Some(target) = self.pivots.assign(volumes) {
+                        let first = target.lower[0] * (n2 + 1) + target.lower[1];
+                        for (first, weights) in
+                            [first, first + n2 + 1].into_iter().zip(target.weights)
+                        {
+                            part.births[first] += weights[0] * events;
+                            part.births[first + 1] += weights[1] * events;
+                        }
+                    } else {
+                        part.loss[0] += volumes[0] * events;
+                        part.loss[1] += volumes[1] * events;
+                    }
+                }
+                part.death[cell] += death;
+            }
+            if let Some(sum1) = sum1 {
+                let births = part.births[sum1.lower * (n2 + 1)..].chunks_mut(n2 + 1);
+                for (births, weight) in births.zip([sum1.weight, 1.0 - sum1.weight]) {
+                    for (birth, line) in births.iter_mut().zip(&line) {
+                        *birth += weight * line;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Compute all parts with a number of threads, including the current one.
+fn add_pairs(shared: Shared, parts: &mut [Part], threads: usize) {
+    let threads = threads.min(parts.len());
+    if threads <= 1 {
+        for part in parts {
+            shared.compute(part);
+        }
+        return;
+    }
+    // Each thread takes the next part when it is ready. A thread only holds the lock to take a part, which
+    // cannot panic
+    let queue = Mutex::new(parts.iter_mut());
+    let work = || {
+        loop {
+            let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some(part) = next else { break };
+            shared.compute(part);
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 1..threads {
+            // If the system cannot create more threads, the others do all the work
+            if thread::Builder::new().spawn_scoped(scope, work).is_err() {
+                break;
+            }
+        }
+        work();
+    });
+}
+
+fn add(sum: &mut [f64], values: &[f64]) {
+    for (sum, value) in sum.iter_mut().zip(values) {
+        *sum += value;
+    }
+}
+
 /// All pairs of cells `(i, j)` and `(ip, jp)`, each of them once. Pairs with the same `i` and `ip` are
 /// together, because their sums of `x1` are the same.
 #[derive(Clone, Copy, Debug)]
@@ -450,26 +555,67 @@ impl Pairs {
     fn zeros(self) -> Option<Vec<f64>> {
         let n = self.shape[0].checked_mul(self.shape[1])? - usize::from(self.skip_first);
         let npairs = n.checked_mul(n + 1)? / 2;
-        let mut values = Vec::new();
-        values.try_reserve_exact(npairs).ok()?;
-        values.resize(npairs, 0.0);
-        Some(values)
+        zeros(npairs)
+    }
+
+    /// Cells `(i, ip)` of the first coordinate, from the given ones.
+    fn groups(self, start: (usize, usize)) -> impl Iterator<Item = (usize, usize)> {
+        let n1 = self.shape[0];
+        (start.0..n1).flat_map(move |i| {
+            let first = if i == start.0 { start.1 } else { i };
+            (first..n1).map(move |ip| (i, ip))
+        })
     }
 
     fn rows(self) -> impl Iterator<Item = Row> {
-        let [n1, n2] = self.shape;
-        (0..n1)
-            .flat_map(move |i| (i..n1).map(move |ip| (i, ip)))
-            .flat_map(move |(i, ip)| {
-                let first = usize::from(i == 0 && self.skip_first);
-                (first..n2).map(move |j| Row {
-                    i,
-                    j,
-                    ip,
-                    start: if i == ip { j } else { 0 },
-                })
-            })
+        self.groups((0, 0)).flat_map(move |group| self.group(group))
     }
+
+    fn rows_of(self, start: (usize, usize), ngroups: usize) -> impl Iterator<Item = Row> {
+        let groups = self.groups(start).take(ngroups);
+        groups.flat_map(move |group| self.group(group))
+    }
+
+    fn group(self, (i, ip): (usize, usize)) -> impl Iterator<Item = Row> {
+        let first = usize::from(i == 0 && self.skip_first);
+        (first..self.shape[1]).map(move |j| Row {
+            i,
+            j,
+            ip,
+            start: if i == ip { j } else { 0 },
+        })
+    }
+
+    /// Divide all pairs into parts of similar size. `None` if there is not enough memory.
+    fn parts(self, npairs: usize) -> Option<Vec<Part>> {
+        let [n1, n2] = self.shape;
+        let size = npairs.div_ceil(PARTS).max(PART_SIZE);
+        let (mut parts, mut first): (Vec<Part>, usize) = (Vec::new(), 0);
+        for group in self.groups((0, 0)) {
+            // A new part begins when the pairs before this group fill the others
+            if first >= parts.len() * size {
+                parts.push(Part {
+                    start: group,
+                    ngroups: 0,
+                    first,
+                    births: zeros((n1 + 1) * (n2 + 1))?,
+                    death: zeros(n1 * n2)?,
+                    loss: [0.0; 2],
+                });
+            }
+            parts.last_mut()?.ngroups += 1;
+            first += self.group(group).map(|row| n2 - row.start).sum::<usize>();
+        }
+        Some(parts)
+    }
+}
+
+/// A vector of zeros, or nothing if there is not enough memory.
+fn zeros(n: usize) -> Option<Vec<f64>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(n).ok()?;
+    values.resize(n, 0.0);
+    Some(values)
 }
 
 /// Position between two pivots of one coordinate.
@@ -626,6 +772,37 @@ mod tests {
         pairs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         pairs.dedup();
         assert_eq!(pairs.len(), 255 * 256 / 2);
+    }
+
+    /// All parts together have all pairs, and the result has the same bits for any number of threads.
+    #[test]
+    fn threads() {
+        let axis = |n| Grid1::geometric(0.0, 5.0, 1.2, n).unwrap();
+        for (shape, at_start) in [
+            ([20, 15], [true, true]),
+            ([1, 7], [false; 2]),
+            ([9, 1], [false; 2]),
+        ] {
+            let grid = Grid2::new(axis(shape[0]), axis(shape[1]))
+                .pivots_at_start(at_start)
+                .unwrap();
+            let u = grid.cell_averages(|x1, x2| (-x1 - 2.0 * x2).exp()).unwrap();
+            let mut term = Aggregation2::from_kernel(kernels::total(kernels::sum(1.0)))
+                .on(&grid)
+                .unwrap();
+            assert!(term.parts.len() <= PARTS);
+            let groups: Vec<_> = (term.parts.iter())
+                .flat_map(|part| term.pairs.groups(part.start).take(part.ngroups))
+                .collect();
+            assert_eq!(groups, term.pairs.groups((0, 0)).collect::<Vec<_>>());
+            let mut results = vec![];
+            for threads in [1, 2, 5, 1000] {
+                term.set_threads(threads);
+                let rates = term.rates(0.0, &u, &[]).unwrap();
+                results.push((rates.birth.to_vec(), rates.death.to_vec(), rates.loss));
+            }
+            assert!(results.iter().all(|result| *result == results[0]));
+        }
     }
 
     #[test]
