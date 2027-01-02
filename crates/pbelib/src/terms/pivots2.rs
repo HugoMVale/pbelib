@@ -1,6 +1,6 @@
 //! Distribution of new particles over the pivots of a grid with two internal coordinates.
 
-use super::{OutOfDomain, Pivots};
+use super::{OutOfDomain, Pivots, Target};
 use crate::error::Result;
 use crate::grid2::Grid2;
 
@@ -36,84 +36,99 @@ impl Pivots2 {
         self.axes.iter().all(|axis| axis.volumes[0] == 0.0)
     }
 
-    /// Distribute a new particle over the pivots. Both volumes are conserved, unless the result is
-    /// `None`: then the particle is out of the domain.
+    /// Whether new particles of this size stay in the domain.
+    pub(super) fn contains(&self, volumes: [f64; 2]) -> bool {
+        self.rule == OutOfDomain::Move
+            || self.axes[0].contains(volumes[0]) && self.axes[1].contains(volumes[1])
+    }
+
+    /// For each coordinate, whether a volume is below the first pivot.
+    pub(super) fn below(&self, volumes: [f64; 2]) -> [bool; 2] {
+        [0, 1].map(|k| volumes[k] < self.axes[k].volumes[0])
+    }
+
+    /// Distribute a new particle, which is not below the first pivots, over the pivots. Both volumes are
+    /// conserved, unless the result is `None`: then the particle is out of the domain.
     ///
     /// Between the pivots, this is eq. 4 of Vale and `McKenna` (2005), which also conserves the number of
-    /// particles and the product of the volumes. Elsewhere, a particle is replaced by `number` particles of
+    /// particles and the product of the volumes. Above the last pivots, a particle is replaced by several of
     /// the same composition that are between the pivots.
     pub(super) fn assign(&self, volumes: [f64; 2]) -> Option<Target2> {
-        let inside = self.axes[0].contains(volumes[0]) && self.axes[1].contains(volumes[1]);
-        if !inside && self.rule == OutOfDomain::Discard {
+        if !self.contains(volumes) {
             return None;
         }
-        let (number, volumes) = self.scale(volumes)?;
-        let [(i, w1), (j, w2)] = [0, 1].map(|k| {
-            let target = self.axes[k].assign(volumes[k]);
-            (target.lower, target.weights)
+        let last = [0, 1].map(|k| self.axes[k].volumes[self.axes[k].volumes.len() - 1]);
+        if volumes[0] <= last[0] && volumes[1] <= last[1] {
+            return self.between(1.0, volumes);
+        }
+        let ratios = [0, 1].map(|k| {
+            if volumes[k] > 0.0 {
+                volumes[k] / last[k]
+            } else {
+                0.0
+            }
         });
+        let k = usize::from(ratios[1] > ratios[0]);
+        let number = ratios[k];
+        let mut scaled = volumes.map(|volume| volume / number);
+        scaled[k] = last[k];
+        // Not above its last pivot, except for rounding
+        scaled[1 - k] = scaled[1 - k].min(last[1 - k]);
+        self.between(number, scaled)
+    }
+
+    /// Distribute several particles that are below the first pivot of a coordinate, given their total
+    /// volumes. They are replaced by particles with their average composition, as small as the pivots allow.
+    /// Both volumes are conserved, unless the result is `None`.
+    pub(super) fn assign_small(&self, volumes: [f64; 2]) -> Option<Target2> {
+        // A pivot at 0 is not a limit
+        let first = [0, 1].map(|k| self.axes[k].volumes[0]);
+        let ratios = [0, 1].map(|k| {
+            if first[k] > 0.0 {
+                volumes[k] / first[k]
+            } else {
+                f64::INFINITY
+            }
+        });
+        let k = usize::from(ratios[1] < ratios[0]);
+        let number = ratios[k];
+        let mut scaled = volumes.map(|volume| volume / number);
+        scaled[k] = first[k];
+        scaled[1 - k] = scaled[1 - k].max(first[1 - k]);
+        // Particles of the last cell with their own composition must not be lost by rounding
+        let pivots = &self.axes[1 - k].volumes;
+        let last = pivots[pivots.len() - 1];
+        if scaled[1 - k] <= last * (1.0 + 1e-12) {
+            scaled[1 - k] = scaled[1 - k].min(last);
+        }
+        self.between(number, scaled)
+    }
+
+    /// Distribute a number of equal particles, if they are between the first and the last pivots.
+    fn between(&self, number: f64, volumes: [f64; 2]) -> Option<Target2> {
+        let valid = number.is_finite()
+            && number > 0.0
+            && self.axes.iter().zip(volumes).all(|(axis, volume)| {
+                let pivots = &axis.volumes;
+                pivots[0] <= volume && volume <= pivots[pivots.len() - 1]
+            });
+        let targets = [0, 1].map(|k| self.axes[k].assign(volumes[k]));
+        valid.then(|| self.product(number, volumes, targets))
+    }
+
+    /// Combine the targets of both coordinates, for a number of equal particles between the pivots.
+    pub(super) fn product(&self, number: f64, volumes: [f64; 2], targets: [Target; 2]) -> Target2 {
+        let [w1, w2] = targets.map(|target| target.weights);
+        let lower = targets.map(|target| target.lower);
         let mut weights = w1.map(|w1| w2.map(|w2| number * w1 * w2));
-        if i == 0 && j == 0 && weights[0][0] > 0.0 && self.has_empty_corner() {
+        if lower == [0, 0] && weights[0][0] > 0.0 && self.has_empty_corner() {
             // A pivot without mass is useless: both volumes go to the pivots of pure particles
             let share = |k: usize| number * volumes[k] / self.axes[k].volumes[1];
             // If a coordinate has a single cell, its volume is 0
             let [s1, s2] = [0, 1].map(|k| if volumes[k] > 0.0 { share(k) } else { 0.0 });
             weights = [[0.0, s2], [s1, 0.0]];
         }
-        Some(Target2 {
-            lower: [i, j],
-            weights,
-        })
-    }
-
-    /// Replace a particle by `number` particles of the same composition, such that their volumes are
-    /// between the first and the last pivots: `(number, volumes / number)`.
-    fn scale(&self, volumes: [f64; 2]) -> Option<(f64, [f64; 2])> {
-        let first = [0, 1].map(|k| self.axes[k].volumes[0]);
-        let last = [0, 1].map(|k| self.axes[k].volumes[self.axes[k].volumes.len() - 1]);
-        let (above, below) = (
-            volumes[0] > last[0] || volumes[1] > last[1],
-            volumes[0] < first[0] || volumes[1] < first[1],
-        );
-        // The coordinate `k` is moved to its limit; the other one then is on the right side of its own. A
-        // pivot at 0 is only a limit from above, and it cannot be reached from there
-        let (k, number, limits) = if above {
-            let ratio = |k: usize| {
-                if volumes[k] > 0.0 {
-                    volumes[k] / last[k]
-                } else {
-                    0.0
-                }
-            };
-            let k = usize::from(ratio(1) > ratio(0));
-            (k, ratio(k), last)
-        } else if below {
-            let ratio = |k: usize| {
-                if first[k] > 0.0 {
-                    volumes[k] / first[k]
-                } else {
-                    f64::INFINITY
-                }
-            };
-            let k = usize::from(ratio(1) < ratio(0));
-            (k, ratio(k), first)
-        } else {
-            return Some((1.0, volumes));
-        };
-        if !(number.is_finite() && number > 0.0) {
-            return None;
-        }
-        let mut scaled = volumes.map(|volume| volume / number);
-        scaled[k] = limits[k];
-        // Without the error of rounding
-        let other = 1 - k;
-        scaled[other] = if above {
-            scaled[other].min(last[other])
-        } else {
-            scaled[other].max(first[other])
-        };
-        let valid = (0..2).all(|k| first[k] <= scaled[k] && scaled[k] <= last[k]);
-        valid.then_some((number, scaled))
+        Target2 { lower, weights }
     }
 }
 
@@ -190,24 +205,36 @@ mod tests {
             ([0.5, 1.0], 0.25, false),
         ] {
             let expected = [number, v[0], v[1]];
-            assert_all_close(totals(&moved, &moved.assign(v).unwrap()), expected);
-            match discard.assign(v) {
-                Some(target) => assert_all_close(totals(&discard, &target), expected),
-                None => assert!(!inside, "{v:?}"),
+            let small = moved.below(v) != [false, false];
+            let assign = |pivots: &Pivots2| {
+                if small {
+                    pivots.assign_small(v)
+                } else {
+                    pivots.assign(v)
+                }
+            };
+            assert_all_close(totals(&moved, &assign(&moved).unwrap()), expected);
+            assert_eq!(discard.contains(v), inside);
+            if inside {
+                assert_all_close(totals(&discard, &assign(&discard).unwrap()), expected);
+            } else if !small {
+                assert_eq!(discard.assign(v), None);
             }
-            assert_eq!(discard.assign(v).is_some(), inside);
         }
         // No particles of the same composition are between the pivots
-        for v in [
-            [4.0, 50.0],
-            [8.5, 0.5],
-            [1.0, 5.0],
-            [8.0, 0.1],
-            [0.0, 1.0],
-            [0.0, 0.0],
-        ] {
+        for v in [[4.0, 50.0], [8.5, 0.5]] {
             assert_eq!(moved.assign(v), None, "{v:?}");
         }
+        for v in [[1.0, 5.0], [8.0, 0.1], [0.0, 1.0], [0.0, 0.0]] {
+            assert_eq!(moved.assign_small(v), None, "{v:?}");
+        }
+        // The composition of a particle of the last cell, with an error of rounding
+        let target = moved.assign_small([8.0 + 1e-14, 1.0]).unwrap();
+        assert_eq!((target.lower, target.weights[0][0]), ([3, 0], 1.0));
+        // Several small particles: the total volumes can be above the pivots
+        let target = moved.assign_small([30.0, 30.0]).unwrap();
+        assert_eq!(target.lower, [0, 0]);
+        assert_all_close(totals(&moved, &target), [15.0, 30.0, 30.0]);
     }
 
     #[test]
@@ -236,11 +263,11 @@ mod tests {
     fn one_pivot_at_zero() {
         let pivots = pivots([true, false], OutOfDomain::Move);
         assert!(!pivots.has_empty_corner());
-        let target = pivots.assign([0.0, 0.5]).unwrap();
+        let target = pivots.assign_small([0.0, 0.5]).unwrap();
         assert_all_close(totals(&pivots, &target), [0.5, 0.0, 0.5]);
-        let target = pivots.assign([1.0, 0.5]).unwrap();
+        let target = pivots.assign_small([1.0, 0.5]).unwrap();
         assert_all_close(totals(&pivots, &target), [0.5, 1.0, 0.5]);
-        assert_eq!(pivots.assign([1.0, 0.0]), None);
+        assert_eq!(pivots.assign_small([1.0, 0.0]), None);
     }
 
     /// A single cell with its pivot at 0 cannot have particles with that component.

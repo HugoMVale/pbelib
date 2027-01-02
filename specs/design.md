@@ -151,7 +151,10 @@ It is the same for aggregation and breakage.
   composition, `(x1/s, x2/s)`, which are between pivots. Both amounts are conserved, but not the number, as in 1D.
   FixedPivot2D has a second, fictitious pivot at the limit instead, and loses mass: of a particle (9.5, 3), with the last pivot
   at 8 and the limit at 10, only (2, 0.75) remain.
-- **Below the first pivots**, which is only possible in breakage: the same with `s < 1`.
+- **Below the first pivots**, which is only possible in breakage: all fragments of a particle that are below the first pivot
+  of the same coordinates are taken together, and replaced by particles with their average composition at this pivot. Both
+  amounts are conserved. One by one, a fragment with very little of `x1` would become a few particles with
+  much more of `x2` than the original particle.
 - **Out of domain**: outside the grid, particles are discarded or moved by the same scaling. If no scaling leads to the
   pivots, the particle is out of the domain too. The losses of both amounts are always the exact difference of the balance.
 - **Corner at (0, 0)**, if both axes have a pivot at 0: it has no mass, and many frequencies are infinite there. Particles
@@ -168,7 +171,7 @@ It is the same for aggregation and breakage.
   - `same_composition`: fragments with the composition of the particle, given by any 1D definition that depends on the volume
     fraction. The quadrature is along a line, so it is cheap.
   - `discrete`: a list of `(z1, z2, number)`, which can also split a particle into its pure components.
-  - `new`, `invariant`: a density `d(x1, x2, xp1, xp2, t, y)`. It needs about 10 million evaluations for 40x40 cells. It cannot
+  - `new`, `invariant`: a density `d(x1, x2, xp1, xp2, t, y)`. It needs about 17 million evaluations for 40x40 cells, and 200 million for 80x80. It cannot
     describe pure particles, so they must not break.
   - The numbers are multiplied by `a + b (z1 - z2)`, with `a` and `b` such that both amounts are exact. As in 1D, a
     correction above 5% is an error.

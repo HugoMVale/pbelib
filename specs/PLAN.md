@@ -37,8 +37,8 @@ This file is the single place where progress is tracked. The design is in [desig
 | M12 Interactive gallery | M11 | done |
 | M13 Design for two coordinates | M12 | done |
 | M14 Foundations for two coordinates | M13 | done |
-| M15 Aggregation in 2D | M14 | in review |
-| M16 Breakage in 2D | M15 | |
+| M15 Aggregation in 2D | M14 | done |
+| M16 Breakage in 2D | M15 | in review |
 | M17 Growth in 2D | M14 | |
 | M18 Equation in 2D | M15, M16, M17 | |
 | M19 Python for 2D | M18 | |
@@ -228,12 +228,22 @@ Files: `terms/mod.rs` (pivots), `kernels.rs`; new `terms/pivots2.rs`, `terms/agg
 
 Files: `terms/breakage.rs` (shared quadrature); new `terms/breakage2.rs`, `tests/breakage2.rs`.
 
-- [ ] `Daughters2` with the three definitions, stored as sparse columns
-- [ ] Correction for both amounts, and its limit of 5%
-- [ ] `Breakage2` and its derivatives
-- [ ] Total mass against the 1D solution; composition; splitting into pure components
+- [x] `Daughters2` with the three definitions, stored as sparse columns
+- [x] Correction for both amounts, and its limit of 5%
+- [x] `Breakage2` and its derivatives
+- [x] Total mass against the 1D solution; composition; splitting into pure components
 
 **Done when** both amounts are conserved to rounding for the three definitions on random grids.
+
+**Notes**
+
+- Time for 40x40 and 80x80 cells. `rates`: 0.12 and 1.1 ms with the same composition, and 0.9 and 20 ms with a density. Preparation
+  with a density: 0.34 and 4 s, and the same at each time if it depends on `t` or `y`.
+- A density needs a grid without pure particles that break: its value is not defined for them. If the density is infinite at 0, as for
+  `x^(-2/3)`, the quadrature can be wrong by more than 5%, which is an error.
+- `Pivots2::assign` is for particles above the first pivots, and `assign_small` for the sum of the fragments below them.
+- M18: `add_jacobian` gives the derivatives to a closure, as in `Aggregation2`; they are exact, and sparse unless the fragments are a
+  density. M18 also has to check that aggregation and breakage conserve the same moments.
 
 ## M17 Growth in 2D
 
@@ -339,3 +349,4 @@ Files: `crates/pbelib-python/src/`; new `python/pbelib/_grid2.py`, `_terms2.py`,
 | 2027-01-02 | Growth in 2D uses WENO along rows and columns, without splitting. The order is 2 if a rate depends on the other coordinate; a correction is added only if the measurements justify it |
 | 2027-01-02 | The types for two coordinates have the suffix 2; one trait `Function<N>` is used for all functions |
 | 2027-01-02 | 2D: BDF with the sparse LU of `faer`, a Jacobian without the birth by aggregation, and a Schur complement for the environment and the losses. Prototype: dense matrices need 8 s per factorization for 40x40 cells |
+| 2027-01-02 | Breakage in 2D: the fragments of a particle below the first pivots are taken together, not one by one, because single ones could become much larger than the original particle |
